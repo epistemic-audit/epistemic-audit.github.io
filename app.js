@@ -159,6 +159,12 @@ function numbersIn(text) {
   return out;
 }
 
+/** 657461 → "657,461" for display; years and small numbers stay as they are. */
+function fmtNum(n) {
+  const x = Number(n);
+  return Number.isInteger(x) && x >= 10000 ? x.toLocaleString('en-US') : String(n);
+}
+
 function overlap(claimSet, otherSet) {
   if (!claimSet.size) return 0;
   let n = 0;
@@ -449,7 +455,7 @@ function judge(claimRaw, ev) {
   // Numbers in the claim that the abstract never mentions
   const absNums = numbersIn(ev.abstract);
   const missing = [...numbersIn(claim)].filter(n => !absNums.has(n));
-  if (missing.length) res.reasons.push(`Figure not found in the abstract: ${missing.join(', ')}.`);
+  if (missing.length) res.reasons.push(`Figure not found in the abstract: ${missing.map(fmtNum).join(', ')}.`);
 
   // Context around a shared number gives a tighter source window
   let ctx = best.text;
@@ -553,6 +559,137 @@ function judge(claimRaw, ev) {
     res.needs = 'Check the full text. The abstract alone is not enough to decide.';
   }
   return res;
+}
+
+/* =====================================================================
+ * 4b. A more careful wording
+ *     Built only from what the check found: each edit undoes one detected
+ *     shift (causation → association, a dropped hedge, a widened population
+ *     or scope, an inflated effect, a word of certainty). Nothing is invented,
+ *     and where a safe edit isn't possible, nothing is suggested.
+ * ===================================================================== */
+
+const CERTAIN_ADV = /\b(clearly|definitely|definitively|undeniably|certainly|conclusively|unquestionably|without (?:a )?doubt)\b,?\s*/i;
+const CERTAIN_VERB = /\b(prov(?:es|ed|en)|demonstrat(?:es|ed)|confirm(?:s|ed)|establish(?:es|ed))\b/i;
+const ASSOC_VERB = [
+  [/^(?:caus(?:e|es|ed)|lead(?:s)? to|led to|result(?:s|ed)? in|driv(?:e|es|en)|drove|trigger(?:s|ed)?|responsible for|due to|because of|attributable to)$/i, ''],
+  [/^(?:reduc(?:e|es|ed)|lower(?:s|ed)?|decreas(?:e|es|ed)|halv(?:e|es|ed))$/i, ' lower'],
+  [/^(?:increas(?:e|es|ed)|rais(?:e|es|ed)|doubl(?:e|es|ed))$/i, ' higher'],
+  [/^(?:prevent(?:s|ed)?|protect(?:s|ed)? against)$/i, ' a lower risk of'],
+  [/^(?:improv(?:e|es|ed))$/i, ' better'],
+];
+// The source's own words, so the new wording matches what the abstract says.
+const MODEL_PHRASE = [
+  [/in vitro/i, 'in vitro'],
+  [/in silico/i, 'in silico'],
+  [/cell lines?/i, 'in cell lines'],
+  [/cell cultures?|vero/i, 'in cell cultures'],
+  [/mice|mouse|murine/i, 'in mice'],
+  [/rats?/i, 'in rats'],
+  [/organoids?/i, 'in organoids'],
+  [/zebrafish/i, 'in zebrafish'],
+  [/primates?/i, 'in primates'],
+  [/animal models?|porcine|bovine/i, 'in animal models'],
+];
+
+function findWord(text, cue) {
+  if (!cue) return -1;
+  const re = new RegExp('\\b' + cue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+  const m = text.match(re);
+  return m ? m.index : -1;
+}
+const isPast = w => /ed$/i.test(w.split(' ')[0]) || /^(led|drove)\b/i.test(w);
+const isBare = w => !/(s|ed)$/i.test(w.split(' ')[0]) && !/^(led|drove)\b/i.test(w); // "vaccines reduce": plural subject
+function pluralBefore(text, at) {
+  const prev = (text.slice(0, at).match(/([A-Za-z]+)\W*$/) || [])[1] || '';
+  return /[^su]s$/i.test(prev) && !/^(this|is|was|has|its)$/i.test(prev);
+}
+function baseVerb(w) {
+  const [head, ...rest] = w.split(' ');
+  const b = /ies$/i.test(head) ? head.slice(0, -3) + 'y' : /s$/i.test(head) ? head.slice(0, -1) : head;
+  return [b, ...rest].join(' ');
+}
+
+/** Returns { text, edits } for a more careful version of the sentence, or null. */
+function rewriteClaim(text, shifts, gapCue) {
+  const edits = [];
+  const add = (at, len, ins) => {
+    if (at < 0) return false;
+    if (edits.some(e => at < e.at + e.len && e.at < at + len)) return false;
+    edits.push({ at, len, ins });
+    return true;
+  };
+  const types = new Set((shifts || []).map(x => x.type));
+  for (const x of shifts || []) {
+    const cue = x.claimCue;
+    if (x.type === 'causal' || (x.type === 'hedge' && LEX.causal.test(cue || '') && !types.has('causal'))) {
+      const at = findWord(text, cue);
+      if (at < 0) continue;
+      if (CERTAIN_ADV.test(cue) || CERTAIN_VERB.test(cue)) continue; // handled below
+      if (x.type === 'causal') {
+        const map = ASSOC_VERB.find(([re]) => re.test(cue));
+        if (!map) continue;
+        const before = text.slice(Math.max(0, at - 6), at).toLowerCase();
+        const be = /\b(is|are|was|were) $/.test(before) || /^(responsible for|due to|because of|attributable to)$/i.test(cue) ? '' : isPast(cue) ? (pluralBefore(text, at) ? 'were ' : 'was ') : isBare(cue) ? 'are ' : 'is ';
+        add(at, cue.length, `${be}associated with${map[1]}`);
+      } else {
+        add(at, cue.length, isPast(cue) ? `may have ${cue}` : `may ${isBare(cue) ? cue : baseVerb(cue)}`);
+      }
+    } else if (x.type === 'population') {
+      const m = text.match(new RegExp('\\bin (?:the )?' + (cue || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i'));
+      const phrase = (MODEL_PHRASE.find(([re]) => re.test(x.sourceCue || '')) || [])[1];
+      if (m && phrase) {
+        add(m.index, m[0].length, phrase);
+        // a lab result is still not a cure: soften the verb as well, unless another rule already did
+        const verb = matchText(LEX.causal, text);
+        if (verb && !types.has('causal') && !types.has('hedge')) {
+          const at = findWord(text, verb);
+          add(at, verb.length, isPast(verb) ? `may have ${verb}` : `may ${isBare(verb) ? verb : baseVerb(verb)}`);
+        }
+      }
+    } else if (x.type === 'scope') {
+      const at = findWord(text, cue);
+      let ins = null;
+      if (/^across all /i.test(cue)) ins = 'across the ' + cue.replace(/^across all /i, '') + ' studied';
+      else if (/^all /i.test(cue)) ins = 'the ' + cue.replace(/^all /i, '') + ' studied';
+      else if (/^every country$/i.test(cue)) ins = 'the countries studied';
+      else if (/^(globally|worldwide|everywhere)$/i.test(cue)) ins = 'in the settings studied';
+      if (ins !== null) add(at, cue.length, ins);
+      else if (/^universal(ly)?$/i.test(cue) && at >= 0) add(at, cue.length + (text[at + cue.length] === ' ' ? 1 : 0), '');
+    } else if (x.type === 'effect') {
+      const at = findWord(text, cue);
+      const src = (x.sourceCue || '').toLowerCase();
+      const adv = w => /ly$/i.test(w);
+      const softened = edits.length && types.has('causal'); // "associated with lower … modestly" reads badly: just drop it
+      if (src && adv(src) === adv(cue) && !softened) add(at, cue.length, src);
+      else if (at >= 0) add(at, cue.length + (text[at + cue.length] === ' ' ? 1 : 0), '');
+    }
+  }
+  // Words of certainty: drop the adverb, soften the verb.
+  const cert = [gapCue, ...(shifts || []).map(x => x.claimCue)].filter(Boolean);
+  for (const c of new Set(cert.map(c => c.toLowerCase()))) {
+    if (CERTAIN_ADV.test(c)) {
+      const m = text.match(new RegExp('\\b' + c + '\\b,?\\s*', 'i'));
+      if (m) add(m.index, m[0].length, '');
+    } else if (CERTAIN_VERB.test(c)) {
+      const at = findWord(text, c);
+      add(at, c.length, /s$/i.test(c) ? 'suggests' : /en$/i.test(c) ? 'suggested' : 'suggested');
+    }
+  }
+  if (!edits.length) return null;
+  edits.sort((a, b) => a.at - b.at);
+  let out = '', pos = 0;
+  for (const e of edits) {
+    let ins = e.ins;
+    if (e.at === 0 && ins) ins = ins[0].toUpperCase() + ins.slice(1);
+    out += text.slice(pos, e.at) + ins;
+    pos = e.at + e.len;
+  }
+  out += text.slice(pos);
+  // a deleted first word leaves a lowercase start
+  if (edits[0].at === 0 && !edits[0].ins) out = out.replace(/^\s*([a-z])/, (_, c) => c.toUpperCase());
+  out = out.replace(/ {2,}/g, ' ').replace(/ ([,.;])/g, '$1');
+  return out === text ? null : { text: out, edits };
 }
 
 /** Uncited sentences: C1 needs a source, C2 common knowledge, C3 opinion/hedged. */
@@ -666,6 +803,7 @@ function fromEPMC(r) {
     title: (r.title || '').replace(/\.$/, ''),
     mainTitle: (r.title || '').replace(/\.$/, ''),
     families,
+    authorsFull: (r.authorString || '').replace(/\.$/, '').split(/,\s*/).filter(Boolean),
     authorLine: families.slice(0, 3).join(', ') + (families.length > 3 ? ' et al.' : ''),
     years: r.pubYear ? [+r.pubYear] : [],
     journal: (r.journalInfo && r.journalInfo.journal && r.journalInfo.journal.title) || r.journalTitle || '',
@@ -944,7 +1082,10 @@ if (typeof document !== 'undefined') {
     return frag;
   }
 
-  const state = { sentences: [], refs: [], text: '', selected: null, total: 0, done: 0, finished: false, failed: 0, summaryKey: '' };
+  const state = { sentences: [], refs: [], text: '', refsText: '', selected: null, total: 0, done: 0, finished: false, failed: 0, summaryKey: '', prev: null, saved: false };
+  const ISSUE = v => Boolean(v) && v !== 'B1' && v !== 'PENDING';
+  // How far a verdict is from "warranted", to tell a closer wording from a weaker one.
+  const SEV = { B1: 0, B6: 1, C1: 1, R1: 1, B5: 2, ERR: 2, B3: 3, B2: 4, A3: 4, B4: 5, A4: 5, PENDING: 0 };
   const flagged = () => state.sentences.filter(s => s.el);
 
   /* ---------- per-link helpers */
@@ -1064,7 +1205,11 @@ if (typeof document !== 'undefined') {
     el('span', { class: 'note-why' }, noteWhy(s, v)),
     gap ? el('span', { class: 'note-gap', text: `Says “${gap}” without strong support.` }) : null,
     v !== 'R1' && v !== 'PENDING' && s.flags && s.flags.length
-      ? el('span', { class: 'note-flag', text: `Reasoning to check: ${s.flags.map(f => f.name.toLowerCase()).join(', ')}` }) : null));
+      ? el('span', { class: 'note-flag', text: `Reasoning to check: ${s.flags.map(f => f.name.toLowerCase()).join(', ')}` }) : null,
+    s.was && v !== 'PENDING' && s.was !== v
+      ? el('span', { class: `note-was${ISSUE(s.was) && !ISSUE(v) ? ' fixed' : ''}` },
+          ISSUE(s.was) && !ISSUE(v) ? 'Fixed · ' : '', 'was ', el('s', { text: VERDICT[s.was].label })) : null,
+    s.edited ? el('span', { class: 'note-edited', text: 'Edited in your text. Re-check to update.' }) : null));
   }
 
   /** A verdict lands: the underline is drawn like a pen stroke, the note slides in. */
@@ -1186,6 +1331,60 @@ if (typeof document !== 'undefined') {
     run.disabled = false;
     run.classList.remove('busy');
     run.textContent = 'Run check';
+    renderDelta();
+    saveHistory();
+    syncRecheck();
+  }
+
+  /* ---------- since the last check: the count of things to look at, before and after */
+  function renderDelta() {
+    const d = $('delta');
+    const prev = state.prev;
+    if (!prev) { d.hidden = true; return; }
+    const now = flagged().filter(s => ISSUE(s.shown)).length;
+    const fixed = flagged().filter(s => s.was && ISSUE(s.was) && !ISSUE(s.shown)).length;
+    const worse = flagged().filter(s => s.was && SEV[s.shown] > SEV[s.was]).length;
+    const better = flagged().filter(s => s.was && ISSUE(s.shown) && SEV[s.shown] < SEV[s.was]).length;
+    const kids = [el('span', { class: 'delta-h', text: 'Since the last check' }),
+      el('span', { class: 'delta-n' }, el('s', { text: String(prev.issues) }), ' → ', el('b', { text: String(now) })),
+      ` to look at`];
+    if (fixed) kids.push(' · ', el('b', { class: 't-ok', text: `${fixed} fixed` }));
+    if (better) kids.push(' · ', el('span', { class: 't-part', text: `${better} closer` }));
+    if (worse) kids.push(' · ', el('span', { class: 't-over', text: `${worse} weaker than before` }));
+    if (!now) kids.push(' · ', el('span', { class: 't-ok', text: 'nothing left to look at' }));
+    d.replaceChildren(...kids);
+    d.hidden = false;
+    d.classList.remove('fresh'); void d.offsetWidth; d.classList.add('fresh');
+  }
+
+  /* ---------- recent checks, kept in this browser only */
+  const HKEY = 'ea-history-v1';
+  const readHistory = () => { try { return JSON.parse(localStorage.getItem(HKEY) || '[]') || []; } catch (e) { return []; } };
+  const writeHistory = list => { try { localStorage.setItem(HKEY, JSON.stringify(list)); } catch (e) { /* storage off: history just isn't kept */ } };
+  function saveHistory() {
+    if (state.saved || !flagged().length) return;
+    state.saved = true;
+    const fl = flagged();
+    const entry = { at: Date.now(), text: state.text, refs: state.refsText, claims: fl.length, issues: fl.filter(s => ISSUE(s.shown)).length };
+    const list = readHistory().filter(h => h.text !== entry.text || h.refs !== entry.refs);
+    list.unshift(entry);
+    writeHistory(list.slice(0, 8));
+    renderHistory();
+  }
+  function renderHistory() {
+    const list = readHistory();
+    const box = $('history');
+    box.hidden = !list.length;
+    if (!list.length) return;
+    const fmt = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('history-list').replaceChildren(...list.slice(0, 5).map((h, k) => {
+      const first = h.text.replace(/\s+/g, ' ').trim();
+      const b = el('button', { type: 'button', class: 'history-item', 'data-k': String(k) },
+        el('span', { class: 'history-text', text: first.length > 90 ? first.slice(0, 90) + '…' : first }),
+        el('span', { class: 'history-meta' }, fmt(h.at), ' · ', `${h.claims} claim${h.claims === 1 ? '' : 's'}`, ' · ',
+          el('span', { class: h.issues ? '' : 't-ok', text: h.issues ? `${h.issues} to look at` : 'all warranted' })));
+      return el('li', {}, b);
+    }));
   }
 
   /* ---------- while you wait: one line about what the check looks for */
@@ -1281,19 +1480,83 @@ if (typeof document !== 'undefined') {
     } else {
       for (const link of s.links) kids.push(sourceBlock(s, link));
     }
+    const rw = rewriteBlock(s, v);
+    if (rw) kids.push(rw);
     if (s.flags && s.flags.length) kids.push(reasoningBlock(s));
     const sug = suggestBlock(s, v);
     if (sug) kids.push(sug);
+    const sheet = sheetMode();
+    if (sheet) kids.unshift(el('div', { class: 'sheet-grip', 'aria-hidden': 'true' }));
     box.replaceChildren(...kids);
     // choreography: each block rises in turn
     let i = 0;
     box.querySelectorAll('.detail-top, .src > *').forEach(n => { n.classList.add('stag'); n.style.setProperty('--i', String(Math.min(i++, 12))); });
     box.hidden = false;
+    box.classList.toggle('sheet', sheet);
     box.classList.remove('open', 'closing');
+    box.style.transform = '';
     void box.offsetWidth;
     box.classList.add('open');
     box.focus({ preventScroll: true });
-    box.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+    if (sheet) {
+      box.scrollTop = 0;
+      const scrim = $('scrim');
+      scrim.hidden = false; scrim.classList.remove('off'); void scrim.offsetWidth; scrim.classList.add('on');
+      document.documentElement.classList.add('sheet-open');
+    } else {
+      box.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
+  /** Phones and the narrow extension panel: the evidence opens as a sheet over the text, so the sentence stays in view. */
+  const sheetMode = () => !matchMedia('(min-width: 981px)').matches;
+
+  /* ---------- a more careful wording, built from what the check found */
+  function rewriteBlock(s, v) {
+    if (s.kind === 'R') return null;
+    const shifts = [];
+    if (v === 'B2') for (const l of s.links || []) { const j = judgementOf(s, l); if (j) shifts.push(...j.shifts); }
+    const gap = gapFlag(s, v);
+    const rw = rewriteClaim(s.text, shifts, gap);
+    if (!rw) return null;
+    const show = el('p', { class: 'rw-text' });
+    let pos = 0;
+    for (const e of rw.edits) {
+      show.append(s.text.slice(pos, e.at));
+      if (e.len) show.append(el('del', { text: s.text.slice(e.at, e.at + e.len) }));
+      if (e.ins) show.append(el('ins', { text: e.at === 0 ? e.ins[0].toUpperCase() + e.ins.slice(1) : e.ins }));
+      pos = e.at + e.len;
+    }
+    show.append(s.text.slice(pos));
+    const use = el('button', { type: 'button', class: 'sug-btn rw-use', text: s.edited ? 'In your text' : 'Use in my text' });
+    if (s.edited) use.disabled = true;
+    const copy = el('button', { type: 'button', class: 'link sug-copy', text: 'Copy' });
+    const msg = el('span', { class: 'rw-msg', 'aria-live': 'polite' });
+    use.addEventListener('click', () => {
+      const ta = $('text');
+      let at = ta.value.slice(s.start, s.end) === s.text ? s.start : ta.value.indexOf(s.text);
+      if (at < 0) { msg.textContent = 'This sentence has changed in your text. Copy the wording instead.'; return; }
+      ta.value = ta.value.slice(0, at) + rw.text + ta.value.slice(at + s.text.length);
+      ta.dispatchEvent(new Event('input'));
+      s.edited = true;
+      s.el.classList.add('edited');
+      fillNote(s, s.shown, false);
+      layoutNotes();
+      use.textContent = 'In your text'; use.disabled = true;
+      msg.textContent = 'Re-check to see whether it holds up.';
+      syncRecheck();
+    });
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(rw.text); copy.textContent = 'Copied'; }
+      catch (e) { copy.textContent = 'Couldn’t copy'; }
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1600);
+    });
+    return el('div', { class: 'src rewrite' },
+      el('p', { class: 'needs-h', text: 'A more careful wording' }),
+      el('p', { class: 'sug-note', text: s.kind === 'C1'
+        ? 'Drops the wording that presents this as settled. It still needs a source. Read it before you use it.'
+        : 'Undoes only what the check found, so it stays within what the source says. Read it before you use it.' }),
+      show,
+      el('div', { class: 'rw-actions' }, use, copy, msg));
   }
   /* ---------- better sources
    * Opt-in, one sentence at a time. Only the key words shown on screen go to Europe PMC.
@@ -1365,21 +1628,40 @@ if (typeof document !== 'undefined') {
       ev.years[0] ? ev.years[0] + '.' : '', ev.doi ? 'doi:' + ev.doi : ''].filter(Boolean).join(' ');
   }
 
+  /** BibTeX for Zotero, Mendeley or LaTeX. "Murray CJL" → "Murray, C. J. L." */
+  function bibtex(ev) {
+    const people = (ev.authorsFull && ev.authorsFull.length ? ev.authorsFull : ev.families || []).map(a => {
+      const m = a.match(/^(.*\S)\s+([A-Z]{1,4})$/);
+      return m ? `${m[1]}, ${m[2].split('').join('. ')}.` : a;
+    });
+    const clean = t => String(t || '').replace(/[{}]/g, '').replace(/\.$/, '');
+    const fam = ((ev.families && ev.families[0]) || 'source').toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
+    const firstWord = (clean(ev.title).toLowerCase().match(/[a-z]{4,}/) || ['paper'])[0];
+    const f = [['author', people.join(' and ')], ['title', `{${clean(ev.title)}}`], ['journal', clean(ev.journal)],
+      ['year', ev.years[0] || ''], ['doi', ev.doi || ''], ['pmid', ev.pmid || '']].filter(([, v]) => v);
+    return `@article{${fam}${ev.years[0] || ''}${firstWord},\n${f.map(([k, v]) => `  ${k} = {${v}}`).join(',\n')}\n}`;
+  }
+  function copyButton(label, getText) {
+    const b = el('button', { type: 'button', class: 'link sug-copy', text: label });
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(getText()); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Couldn’t copy'; }
+      setTimeout(() => { b.textContent = label; }, 1600);
+    });
+    return b;
+  }
+
   function suggestItem(x, kind, k) {
     const ev = x.ev, j = x.j;
     const href = ev.doi ? 'https://doi.org/' + encodeURI(ev.doi)
       : ev.pmid ? 'https://europepmc.org/article/MED/' + encodeURIComponent(ev.pmid) : null;
-    const copy = el('button', { type: 'button', class: 'link sug-copy', text: 'Copy reference' });
-    copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(refString(ev)); copy.textContent = 'Copied'; }
-      catch (e) { copy.textContent = 'Couldn’t copy'; }
-      setTimeout(() => { copy.textContent = 'Copy reference'; }, 1600);
-    });
+    const copy = copyButton('Copy reference', () => refString(ev));
+    const bib = copyButton('Copy BibTeX', () => bibtex(ev));
     const shift = kind === 'related' && j.shifts.find(sh => sh.sourceCue && sh.claimCue);
-    const against = kind === 'related' && j.best && LEX.neg.test(j.best.text) && !LEX.neg.test(stripCitations(x.claim));
+    const against = kind !== 'supports' && j.best && LEX.neg.test(j.best.text) !== LEX.neg.test(stripCitations(x.claim));
     const [tone, label] = kind === 'supports' ? ['t-ok', 'Supports this claim']
-      : kind === 'partial' ? ['t-part', 'Supports part of it']
       : against ? ['t-bad', 'Points the other way']
+      : kind === 'partial' ? ['t-part', 'Supports part of it']
       : j.verdict === 'B2' ? ['t-over', 'Supports a weaker version'] : ['t-gray', 'Related, not the same claim'];
     const li = el('li', { class: 'sug' },
       el('span', { class: `sug-v ${tone}`, text: label }),
@@ -1387,7 +1669,7 @@ if (typeof document !== 'undefined') {
       el('p', { class: 'src-line', text: [ev.authorLine, ev.years[0], ev.journal].filter(Boolean).join(' · ') }),
       j.best && j.best.text ? el('blockquote', { class: 'sug-q', text: j.best.text }) : null,
       shift ? el('p', { class: 'sug-gap' }, 'Your sentence says ', el('code', { text: shift.claimCue }), '; this source says ', el('code', { text: shift.sourceCue }), '.') : null,
-      el('p', { class: 'sug-foot' }, j.best ? `Abstract, ${j.best.label} of ${j.best.total}, quoted word for word · ` : '', copy));
+      el('p', { class: 'sug-foot' }, j.best ? `Abstract, ${j.best.label} of ${j.best.total}, quoted word for word · ` : '', copy, ' · ', bib));
     li.style.setProperty('--k', String(k));
     return li;
   }
@@ -1480,14 +1762,24 @@ if (typeof document !== 'undefined') {
     return wrap;
   }
 
-  function closeDetail() {
+  function closeDetail(instant) {
     const prev = state.selected;
-    setSelected(null);
     const box = $('detail');
-    box.classList.add('closing');
-    closingTimer = setTimeout(() => { box.hidden = true; box.classList.remove('open', 'closing'); }, calm() ? 0 : 200);
+    if (box.hidden) return;
+    setSelected(null);
+    const wasSheet = box.classList.contains('sheet');
+    const scrim = $('scrim');
+    document.documentElement.classList.remove('sheet-open');
+    scrim.classList.remove('on'); scrim.classList.add('off');
+    const done = () => { box.hidden = true; box.classList.remove('open', 'closing', 'sheet'); box.style.transform = ''; scrim.hidden = true; };
+    if (instant === true) { clearTimeout(closingTimer); done(); return; }
+    if (wasSheet) box.style.transform = 'translateY(105%)'; else box.classList.add('closing');
+    closingTimer = setTimeout(done, calm() ? 0 : wasSheet ? 280 : 200);
     const s = state.sentences[prev];
-    if (s && s.el) { s.el.focus({ preventScroll: true }); s.el.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' }); }
+    if (s && s.el) {
+      s.el.focus({ preventScroll: true });
+      if (!wasSheet) s.el.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+    }
   }
 
   function reasoningBlock(s) {
@@ -1594,19 +1886,69 @@ if (typeof document !== 'undefined') {
       while (i < items.length) { const item = items[i++]; await fn(item); }
     }));
   }
+  /** Pair each flagged sentence with its closest sentence in the last run. A different text is not a re-check. */
+  function matchPrevious(before) {
+    const fl = state.sentences.filter(s => s.kind === 'cited' || s.kind === 'C1' || s.kind === 'R');
+    let matched = 0;
+    for (const s of fl) {
+      const t = new Set(tokens(stripCitations(s.text)));
+      let best = null, bestSim = 0;
+      for (const p of before.items) {
+        const inter = [...t].filter(x => p.tok.has(x)).length;
+        const sim = inter / Math.max(1, new Set([...t, ...p.tok]).size);
+        if (sim > bestSim) { bestSim = sim; best = p; }
+      }
+      if (best && bestSim >= 0.5) { s.was = best.v; matched++; }
+    }
+    if (fl.length && matched >= Math.ceil(fl.length / 2)) state.prev = before;
+    else fl.forEach(s => { s.was = null; });
+  }
+
+  /* ---------- the input folds away once a check runs, and comes back with "Edit text" */
+  function setCollapsed(on) {
+    const body = $('compose-body');
+    body.classList.toggle('collapsed', on);
+    $('compose-bar').hidden = !on;
+    $('edit-text').setAttribute('aria-expanded', String(!on));
+    if (on) {
+      const n = splitSentences($('text').value).length;
+      const r = parseReferences($('refs').value).length;
+      $('bar-text').replaceChildren(el('b', { text: 'Your text' }), ` · ${n} sentence${n === 1 ? '' : 's'} · ${r} reference${r === 1 ? '' : 's'}`);
+    }
+  }
+  function editText() {
+    setCollapsed(false);
+    $('compose').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+    setTimeout(() => $('text').focus({ preventScroll: true }), calm() ? 0 : 320);
+  }
+  /** "Re-check" appears in the report once the text differs from what was checked. */
+  function syncRecheck() {
+    const b = $('recheck');
+    const changed = state.finished && ($('text').value !== state.text || $('refs').value !== state.refsText);
+    if (changed && b.hidden) { b.hidden = false; b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); }
+    if (!changed) b.hidden = true;
+  }
+
   function showError(msg) { const e = $('input-error'); e.textContent = msg || ''; e.hidden = !msg; }
 
   async function run() {
     const text = $('text').value;
     showError('');
-    if (!text.trim()) { showError('Paste some text first, or try an example.'); return; }
+    if (!text.trim()) { setCollapsed(false); showError('Paste some text first, or try an example.'); return; }
     if (text.length > CONFIG.maxChars) { showError(`The text is ${text.length.toLocaleString('en-US')} characters. Shorten it to ${CONFIG.maxChars.toLocaleString('en-US')} or fewer.`); return; }
     const refs = parseReferences($('refs').value);
     if (refs.length > CONFIG.maxRefs) { showError(`Check up to ${CONFIG.maxRefs} references at a time.`); return; }
 
     if (window.eaCount) window.eaCount('check-run'); // a count only, never the text
     clearTimeout(ticking); ticking = null; queue.length = 0;
-    Object.assign(state, { selected: null, total: refs.length, done: 0, finished: false, failed: 0, summaryKey: '' });
+    // The last run, kept so a re-check can show what changed.
+    const before = state.finished && flagged().length
+      ? { items: flagged().map(s => ({ tok: new Set(tokens(stripCitations(s.text))), v: s.shown })), issues: flagged().filter(s => ISSUE(s.shown)).length }
+      : null;
+    Object.assign(state, { selected: null, total: refs.length, done: 0, finished: false, failed: 0, summaryKey: '', prev: null, saved: false, refsText: $('refs').value });
+    $('delta').hidden = true;
+    closeDetail(true);
+    setCollapsed(true);
     const runBtn = $('run');
     runBtn.disabled = true;
     runBtn.classList.add('busy');
@@ -1626,6 +1968,7 @@ if (typeof document !== 'undefined') {
       return { ...s, cites, kind, flags };
     });
     linkCitations(state.sentences, refs);
+    if (before) matchPrevious(before);
     state.refs = refs;
     for (const r of refs) r.state = { pending: true };
     buildDoc(); renderRefs(); renderSummary(); setProgress();
@@ -1743,6 +2086,48 @@ if (typeof document !== 'undefined') {
     run();
   }));
   $('run').addEventListener('click', run);
+  $('recheck').addEventListener('click', run);
+  $('edit-text').addEventListener('click', () => ($('compose-body').classList.contains('collapsed') ? editText() : setCollapsed(true)));
+  for (const id of ['text', 'refs']) $(id).addEventListener('input', syncRecheck);
+  $('scrim').addEventListener('click', () => closeDetail());
+  // a sheet can be pulled down to close it
+  (() => {
+    const box = $('detail');
+    let y0 = null, dy = 0;
+    box.addEventListener('touchstart', e => {
+      if (!box.classList.contains('sheet') || box.scrollTop > 0) { y0 = null; return; }
+      y0 = e.touches[0].clientY; dy = 0; box.style.transition = 'none';
+    }, { passive: true });
+    box.addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      box.style.transform = `translateY(${dy}px)`;
+    }, { passive: true });
+    box.addEventListener('touchend', () => {
+      if (y0 === null) return;
+      box.style.transition = '';
+      y0 = null;
+      if (dy > 90) closeDetail(); else box.style.transform = '';
+    });
+  })();
+  $('history-list').addEventListener('click', e => {
+    const b = e.target.closest('.history-item');
+    if (!b || $('run').disabled) return;
+    const h = readHistory()[+b.dataset.k];
+    if (!h) return;
+    $('text').value = h.text; $('refs').value = h.refs || '';
+    updateCounter();
+    run();
+  });
+  let clearArm = null;
+  $('history-clear').addEventListener('click', e => {
+    const b = e.currentTarget;
+    if (!clearArm) { b.textContent = 'Clear all?'; clearArm = setTimeout(() => { b.textContent = 'Clear'; clearArm = null; }, 3000); return; }
+    clearTimeout(clearArm); clearArm = null; b.textContent = 'Clear';
+    try { localStorage.removeItem(HKEY); } catch (err) { /* nothing stored */ }
+    renderHistory();
+  });
+  renderHistory();
   const idxOf = e => { const t = e.target.closest('[data-i]'); return t ? +t.dataset.i : null; };
   $('manuscript').addEventListener('click', e => {
     const t = e.target.closest('.s.v, .note-btn');
@@ -1764,5 +2149,5 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { reasoningFlags, splitSentences, findCitations, stripCitations, parseReferences, linkCitations, tokens, numbersIn, titleSim, cleanAbstract, judge, classifyUncited, fromCrossref, fromEPMC, checkSource, getEvidence, EXAMPLES, CONFIG };
+  module.exports = { rewriteClaim, fmtNum, reasoningFlags, splitSentences, findCitations, stripCitations, parseReferences, linkCitations, tokens, numbersIn, titleSim, cleanAbstract, judge, classifyUncited, fromCrossref, fromEPMC, checkSource, getEvidence, EXAMPLES, CONFIG };
 }
