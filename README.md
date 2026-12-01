@@ -2,8 +2,6 @@
 
 Epistemic Audit checks the citations in a piece of academic writing. For each cited sentence it asks two questions: does the source exist, and does it say what the sentence claims it says?
 
-Live: https://epistemic-audit.com/
-
 Most citation checkers stop at the first question. That catches invented references, but it misses a quieter failure: a real paper cited for something it never said. An abstract reports that X is *associated with* Y, and the summary says X *causes* Y. A result from cell culture becomes a claim about patients. A finding that "warrants further investigation" turns into a cure. These sentences look well sourced, which is exactly why they get through.
 
 The tool grew out of a working paper, *Plausibility Without Warrant*, on how fluent writing can carry claims its evidence doesn't support.
