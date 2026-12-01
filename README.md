@@ -73,8 +73,7 @@ To use Crossref's more reliable "polite pool", put a contact email in `CONFIG.co
 | `method.html` | How verdicts are made |
 | `app.js` | Citation parsing, source lookup and the wording rules (`LEX` and `judge()`) |
 | `style.css` | Styles |
-| `*.woff2`, `OFL.txt` | Outfit, Inter and JetBrains Mono, bundled so the page makes no font requests |
-
+| `*.woff2`, `fonts/OFL.txt` | Outfit, Inter, JetBrains Mono and Manrope, bundled so the page makes no font requests |
 ## Next steps
 
 - Measure accuracy against a hand-labelled set of claim–citation pairs and publish the data.
@@ -83,6 +82,6 @@ To use Crossref's more reliable "polite pool", put a contact email in `CONFIG.co
 
 ## License
 
-The code has no open-source license yet, so please ask before reusing it. The bundled fonts are under the SIL Open Font License (see `OFL.txt`).
+The code has no open-source license yet, so please ask before reusing it. The bundled fonts are under the SIL Open Font License (see `fonts/OFL.txt`).
 
 Built by Stephanie K.
