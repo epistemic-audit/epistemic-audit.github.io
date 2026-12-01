@@ -585,10 +585,10 @@ async function fetchOnce(url, ms) {
 }
 
 /** Fetch JSON once, and once more after a pause if the service was slow, busy or unreachable. */
-async function getJSON(url, ms = CONFIG.timeoutMs) {
+async function getJSON(url, ms = CONFIG.timeoutMs, tries = 3) {
   if (cache.has(url)) return cache.get(url);
   const p = (async () => {
-    for (const wait of [1500, 4000]) { // up to three attempts, with growing pauses
+    for (const wait of [1500, 4000].slice(0, tries - 1)) { // up to `tries` attempts, with growing pauses
       try { return await fetchOnce(url, ms); }
       catch (e) { if (!e.retry) throw e; }
       await new Promise(res => setTimeout(res, wait));
@@ -1286,7 +1286,7 @@ if (typeof document !== 'undefined') {
     u.searchParams.set('format', 'json');
     u.searchParams.set('resultType', 'core');
     u.searchParams.set('pageSize', String(size));
-    return getJSON(u.toString(), 30000);
+    return getJSON(u.toString(), 20000, 2);
   }
 
   async function findSources(s, kw, step) {
@@ -1295,21 +1295,21 @@ if (typeof document !== 'undefined') {
       .filter(Boolean).map(d => d.toLowerCase()));
     const usable = j => ((j && j.resultList && j.resultList.result) || []).map(fromEPMC)
       .filter(r => r.abstract && !r.retracted && !(r.doi && cited.has(r.doi.toLowerCase())));
-    // At most two searches: the four strongest terms, then the two strongest if that was too narrow.
+    // Two searches at once: the four strongest terms (precise) and the two strongest (wide).
     const tries = [kw.slice(0, 4)];
     if (kw.length > 2) tries.push(kw.slice(0, 2));
-    let pool = [], used = tries[0], lastErr = null;
-    for (const terms of tries) {
-      step(`Searching Europe PMC for ${terms.join(' + ')}`);
-      try {
-        const got = usable(await epmcSearch(terms, 12));
-        const seen = new Set(pool.map(r => r.doi || r.title));
-        pool = pool.concat(got.filter(r => !seen.has(r.doi || r.title)));
-        used = terms;
-      } catch (e) { lastErr = e; }
-      if (pool.length >= 4) break;
-    }
+    step(`Searching Europe PMC for ${tries[0].join(' + ')}`);
+    const settled = await Promise.allSettled(tries.map(t => epmcSearch(t, 10)));
+    let pool = [], used = [], lastErr = null;
+    settled.forEach((r, i) => {
+      if (r.status !== 'fulfilled') { lastErr = r.reason; return; }
+      const seen = new Set(pool.map(x => x.doi || x.title));
+      const got = usable(r.value).filter(x => !seen.has(x.doi || x.title));
+      if (got.length) used.push(tries[i].join(' AND '));
+      pool = pool.concat(got);
+    });
     if (!pool.length && lastErr) throw lastErr;
+    if (!used.length) used = [tries[0].join(' AND ')];
     step(`Reading ${pool.length} abstract${pool.length === 1 ? '' : 's'} and checking each against your sentence`);
     const judged = pool.map(ev => ({ ev, j: judge(s.text, ev), claim: s.text }));
     const byScore = (a, b) => b.j.best.score - a.j.best.score;
@@ -1317,7 +1317,7 @@ if (typeof document !== 'undefined') {
     const partial = supports.length ? [] : judged.filter(x => x.j.verdict === 'B6').sort(byScore).slice(0, 3);
     const related = supports.length || partial.length ? [] : judged
       .filter(x => x.j.best && x.j.best.score >= 0.3).sort(byScore).slice(0, 3);
-    return { kw: used, supports, partial, related };
+    return { kw: used, supports, partial, related, read: pool.length };
   }
 
   function refString(ev) {
@@ -1383,29 +1383,58 @@ if (typeof document !== 'undefined') {
         }));
         if (res.related.length) kids.push(el('ol', { class: 'sug-list' }, res.related.map((x, k) => suggestItem(x, 'related', k))));
       }
-      kids.push(el('p', { class: 'sug-foot', text: `Searched for: ${res.kw.join(' AND ')}. Rule-based check against abstracts. Read the paper before citing it.` }));
+      kids.push(el('p', { class: 'sug-foot', text: `Read ${res.read} abstract${res.read === 1 ? '' : 's'} found by: ${res.kw.join('; ')}. Rule-based check against abstracts. Read the paper before citing it.` }));
       out.replaceChildren(...kids);
     };
-    if (s.suggest) { btn.hidden = true; show(s.suggest); }
-    btn.addEventListener('click', async () => {
+    const WAIT_NOTES = [
+      'Reading the abstracts, not just the titles.',
+      'Every paper gets the same check your sentence got.',
+      'Europe PMC is free and public, so it can be slow at busy hours.',
+      'Good sources take a little digging.',
+    ];
+    const watch = job => {
       btn.disabled = true;
       btn.classList.add('busy');
       btn.textContent = 'Searching…';
       const msg = el('span', { class: 'sug-step' });
+      const note = el('p', { class: 'sug-wait' });
       out.replaceChildren(el('div', { class: 'sug-loading', role: 'status' },
-        el('span', { class: 'hl-line', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), msg));
-      const step = t => { msg.textContent = t + '…'; msg.classList.remove('fresh'); void msg.offsetWidth; msg.classList.add('fresh'); };
-      if (window.eaCount) window.eaCount('suggest'); // a count only, never the words
-      try {
-        s.suggest = await findSources(s, kw, step);
+        el('span', { class: 'hl-line', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), msg), note);
+      const paint = () => { msg.textContent = (job.step || 'Searching Europe PMC') + '…'; };
+      job.onStep = () => { paint(); msg.classList.remove('fresh'); void msg.offsetWidth; msg.classList.add('fresh'); };
+      paint();
+      const tick = setInterval(() => {
+        if (!out.isConnected) { clearInterval(tick); return; } // card closed: the search keeps going
+        const secs = Math.round((Date.now() - job.started) / 1000);
+        let text = '';
+        if (secs >= 25) text = `${secs} s. Taking longer than usual. You can close this card and keep reading; the results will be here when you come back.`;
+        else if (secs >= 4) text = WAIT_NOTES[Math.floor((secs - 4) / 5) % WAIT_NOTES.length];
+        if (note.textContent !== text) { note.textContent = text; note.classList.remove('fresh'); void note.offsetWidth; note.classList.add('fresh'); }
+      }, 1000);
+      job.promise.then(res => {
+        clearInterval(tick);
+        if (!out.isConnected) return;
         btn.hidden = true;
-        show(s.suggest);
-      } catch (e) {
+        show(res);
+      }, e => {
+        clearInterval(tick);
+        if (!out.isConnected) return;
         btn.disabled = false;
         btn.classList.remove('busy');
         btn.textContent = 'Try again';
         out.replaceChildren(el('p', { class: 'sug-empty', text: `Couldn’t search: ${(e && e.message) || 'network error'}. Try again in a moment.` }));
-      }
+      });
+    };
+    if (s.suggest) { btn.hidden = true; show(s.suggest); }
+    else if (s.suggestJob) watch(s.suggestJob); // reopened while a search was still running
+    btn.addEventListener('click', () => {
+      if (window.eaCount) window.eaCount('suggest'); // a count only, never the words
+      const job = { started: Date.now(), step: '', onStep: null };
+      job.promise = findSources(s, kw, t => { job.step = t; if (job.onStep) job.onStep(); })
+        .then(res => { s.suggest = res; s.suggestJob = null; return res; },
+              e => { s.suggestJob = null; throw e; });
+      s.suggestJob = job;
+      watch(job);
     });
     return wrap;
   }
