@@ -121,3 +121,4 @@ a:hover { text-decoration-color: var(--hl); text-decoration-thickness: 2px; }
 .flag-ask { margin: 6px 0 0; font: 500 14px/1.45 var(--display); color: var(--ink); }
 .flag-ask::before { content: "Ask: "; color: var(--ink-3); font-weight: 500; }
 mark.cue-flag { box-shadow: inset 0 0 0 1.5px var(--ink-3); border-radius: 3px; padding: 0 2px; }
+.sug-wait { margin: 10px 0 0 60px; min-height: 1.4em; font-size: 13px; color: var(--ink-3); }
