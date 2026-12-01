@@ -1,0 +1,123 @@
+/* Epistemic Audit brand layer. Loads after style.css and only re-points it.
+   One accent: the highlighter. It marks the claim being looked at, nothing else. */
+
+/* Manrope is bundled like the other fonts (SIL Open Font License): no request goes to Google. */
+@font-face { font-family: "Manrope"; font-weight: 500; font-style: normal; font-display: swap; src: url(manrope-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 800; font-style: normal; font-display: swap; src: url(manrope-latin-800-normal.woff2) format("woff2"); }
+
+:root {
+  --ink: #141414;
+  --wash: #F4F4F2;        /* paper */
+  --rule: #E4E4E0;
+  --focus: #141414;
+  --display: "Manrope", system-ui, sans-serif;
+
+  --hl: #FFC83D;          /* highlighter, full strength: logo only */
+  --hl-soft: #FFE7A8;     /* highlighter on text */
+  --hl-faint: #FFF4D6;    /* highlighter on cards */
+}
+
+/* ---------- selection: dragging text uses the highlighter */
+::selection { background: var(--hl-soft); color: var(--ink); }
+
+/* ---------- wordmark */
+.ea-wordmark {
+  font-family: var(--display); font-size: 40px; line-height: 1.05; letter-spacing: -1.5px;
+  margin: 0 0 10px; display: flex; align-items: center; gap: 14px;
+}
+.ea-wordmark svg { width: 44px; height: 44px; flex: none; }
+.ea-wordmark .w1 { font-weight: 500; }
+/* "audit" is highlighted with a stroke, left to right, once on load */
+.ea-wordmark .w2 {
+  font-weight: 800; border-radius: 6px; padding: 0 8px;
+  background: linear-gradient(var(--hl), var(--hl)) no-repeat 0 0 / 0% 100%;
+  animation: ea-stroke 0.7s var(--pen) 0.35s forwards;
+}
+@keyframes ea-stroke { to { background-size: 100% 100%; } }
+.ea-tagline { font: 500 19px/1.4 var(--display); color: var(--ink); margin: 0 0 26px; }
+@media (max-width: 720px) { .ea-tagline { font-size: 17px; margin-bottom: 18px; } }.masthead .ea-wordmark, .masthead .ea-tagline { animation: rise 0.6s var(--ease) both; }
+.masthead .ea-tagline { animation-delay: 0.04s; }
+@media (max-width: 720px) {
+  .ea-wordmark { font-size: 30px; gap: 10px; }
+  .ea-wordmark svg { width: 34px; height: 34px; }
+}
+
+/* ---------- headings use Manrope's heavy weight */
+.report-h, .detail-h, .sec-h { font-weight: 800; letter-spacing: -0.02em; }
+
+/* ---------- input */
+textarea:focus { border-color: var(--ink); box-shadow: 0 0 0 3px var(--hl-soft); }
+textarea:focus-visible { outline: none; border-radius: 10px; }.run:hover { background: #000; }
+.run:active { transform: scale(0.97); }
+
+/* ---------- report: the claim you're looking at gets the highlighter */
+.s.v { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.s.v:hover, .s.v.hover { background-color: var(--wash); }
+.s.v.selected { background-color: var(--hl-soft); }
+.note.hover .note-btn { background: var(--wash); }
+.note.selected .note-btn { background: var(--hl-faint); }
+
+/* evidence card opens with a highlighter edge, so it reads as "this claim" */
+.detail { border-color: var(--rule); box-shadow: inset 3px 0 0 var(--hl); }
+
+/* ---------- links */
+a { text-decoration-color: var(--ink-3); }
+a:hover { text-decoration-color: var(--hl); text-decoration-thickness: 2px; }
+
+/* ---------- better sources (inside the evidence card) */
+.suggest .needs-h { margin-bottom: 4px; }
+.sug-note { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); }
+.sug-note .mono { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+.sug-btn {
+  border: 1px solid var(--ink); background: var(--paper); color: var(--ink); border-radius: 9px;
+  padding: 9px 16px; font: 600 14px/1 var(--body); cursor: pointer;
+  transition: background-color 0.15s, transform 0.12s var(--ease);
+}
+.sug-btn:hover { background: var(--hl-faint); }
+.sug-btn:active { transform: scale(0.97); }
+.sug-btn.busy { cursor: progress; background: var(--wash); border-color: var(--rule); color: var(--ink-2); animation: breathe 1.6s ease-in-out infinite; }
+.sug-btn:disabled:not(.busy) { opacity: 0.5; cursor: default; }
+.sug-list { list-style: none; padding: 0; margin: 6px 0 0; }
+.sug { padding: 14px 0; border-top: 1px solid var(--rule); animation: rise 0.45s var(--ease) both; animation-delay: calc(var(--k, 0) * 90ms); }
+.sug:first-child { border-top: 0; }
+.sug-v { display: block; font: 600 12.5px/1.3 var(--body); margin-bottom: 3px; }
+.sug-q { margin: 8px 0 0; padding: 8px 12px; border-left: 2px solid var(--hl); background: var(--hl-faint); border-radius: 0 8px 8px 0; font-size: 14px; line-height: 1.55; }
+.sug-gap { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+.sug-foot { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
+.sug-foot .link { font-size: 12px; color: var(--ink-2); }
+.sug-empty { margin: 10px 0 0; font-size: 14px; color: var(--ink-2); }
+.sug-out:empty { display: none; }
+
+/* ---------- waiting: a highlighter that keeps marking lines, and words that say what is happening */
+.sug-loading { display: flex; align-items: center; gap: 14px; margin: 12px 0 0; }
+.hl-line { display: inline-flex; flex-direction: column; gap: 4px; width: 46px; flex: none; }
+.hl-line i { display: block; height: 5px; border-radius: 3px; background: var(--rule); position: relative; overflow: hidden; }
+.hl-line i:nth-child(2) { width: 80%; }
+.hl-line i:nth-child(3) { width: 60%; }
+.hl-line i::after { content: ""; position: absolute; inset: 0; background: var(--hl); transform-origin: left; transform: scaleX(0); animation: hl-mark 1.8s var(--pen) infinite; }
+.hl-line i:nth-child(2)::after { animation-delay: 0.3s; }
+.hl-line i:nth-child(3)::after { animation-delay: 0.6s; }
+@keyframes hl-mark { 0% { transform: scaleX(0); opacity: 1; } 45% { transform: scaleX(1); opacity: 1; } 80%, 100% { transform: scaleX(1); opacity: 0; } }
+.sug-step { font-size: 13.5px; color: var(--ink-2); }
+.sug-step.fresh, .wait-tip.fresh { animation: appear 0.4s var(--ease); }
+.wait-tip { margin: -4px 0 14px; font-size: 13px; color: var(--ink-2); max-width: 70ch; }
+
+/* ---------- partly supported: the same green as warranted, but only part of the stroke */
+.t-part { color: var(--ok); }
+.bg-part { background: linear-gradient(90deg, var(--ok) 0 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--ok); }
+.s.v.u-part { --u: var(--ok); background-image: repeating-linear-gradient(90deg, var(--ok) 0 7px, transparent 7px 11px); }
+
+/* ---------- reasoning to check: quieter than a verdict, it asks a question instead of judging */
+.t-reason { color: var(--ink-2); }
+.bg-reason { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); border-radius: 50%; }
+.s.v.u-reason { --u: var(--ink-3); background-image: radial-gradient(circle, var(--ink-3) 1px, transparent 1.4px); background-size: 5px 3px; background-repeat: repeat-x; }
+.s.v.u-reason.drawn { background-size: 5px 3px; }
+.note-flag { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ink-2); }
+.note-flag::before { content: "?"; display: inline-block; width: 14px; height: 14px; margin-right: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ink-3); font: 600 9.5px/14px var(--body); text-align: center; vertical-align: 1px; }
+.flags { list-style: none; padding: 0; margin: 6px 0 4px; }
+.flag { padding: 10px 0; border-top: 1px solid var(--rule); }
+.flag:first-child { border-top: 0; padding-top: 4px; }
+.flag-why { margin: 0; font-size: 14px; color: var(--ink-2); line-height: 1.55; }
+.flag-ask { margin: 6px 0 0; font: 500 14px/1.45 var(--display); color: var(--ink); }
+.flag-ask::before { content: "Ask: "; color: var(--ink-3); font-weight: 500; }
+mark.cue-flag { box-shadow: inset 0 0 0 1.5px var(--ink-3); border-radius: 3px; padding: 0 2px; }

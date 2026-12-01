@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://*.goatcounter.com; style-src 'self'; font-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Method: how Epistemic Audit judges citations</title>
+<meta name="description" content="How Epistemic Audit decides whether a cited source exists and whether it supports the claim: verdict definitions, the wording shifts it detects, its limits, and where data goes.">
+<link rel="canonical" href="https://epistemic-audit.com/method.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-48.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Epistemic Audit">
+<meta property="og:title" content="Method: how Epistemic Audit judges citations">
+<meta property="og:description" content="How Epistemic Audit decides whether a cited source exists and whether it supports the claim: verdict definitions, the wording shifts it detects, its limits, and where data goes.">
+<meta property="og:url" content="https://epistemic-audit.com/method.html">
+<meta property="og:image" content="https://epistemic-audit.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="author" content="Epistemic Audit">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="brand.css"></head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <p class="back"><a href="index.html">← Back to the checker</a></p>
+    <h1 class="title">Method</h1>
+    <p class="lede">Every cited sentence is judged on two separate questions. Mixing them hides the more dangerous failure: a real paper cited for something it never said.</p>
+  </div>
+</header>
+
+<main class="wrap prose">
+  <h2 class="sec-h">1. Does the source exist?</h2>
+  <p>The DOI is looked up in Crossref. Without a DOI, the title, authors and year are searched in Crossref and then Europe PMC, and a match needs high title similarity. Title, first author and year are then compared field by field.</p>
+  <dl class="verdicts">
+    <dt><span class="sw bg-ok"></span>Source matches</dt><dd>Found, and the title, first author and year agree.</dd>
+    <dt><span class="sw bg-over"></span>Metadata error</dt><dd>The paper exists but a field is wrong, such as the year. Mixed-up citations land here.</dd>
+    <dt><span class="sw bg-gray"></span>Not found</dt><dd>Not in Crossref or Europe PMC. Reports from WHO, Gavi and other agencies are often not indexed, so this never means “fabricated”.</dd>
+    <dt><span class="sw bg-bad"></span>Retracted</dt><dd>Retraction Watch data, as distributed by Crossref, shows the paper was retracted.</dd>
+  </dl>
+
+  <h2 class="sec-h">2. Does it back the claim?</h2>
+  <p>Only for sources that exist. The abstract is fetched from Europe PMC and split into sentences. The sentence, or pair of neighbouring sentences, closest to the claim becomes the evidence and is always quoted word for word, never paraphrased. Common synonyms in research writing (for example “diminished” and “shrunk”, “recurrent” and “frequent”) are compared as one word.</p>
+  <dl class="verdicts">
+    <dt><span class="sw bg-ok"></span>Warranted</dt><dd>An abstract sentence states the same finding, with no change in strength detected.</dd>
+    <dt><span class="sw bg-part"></span>Partly supported</dt><dd>One or two neighbouring abstract sentences say part of the claim, but some of its words or figures are not there. The tool lists what is missing, which is often in the full text.</dd>
+    <dt><span class="sw bg-over"></span>Overclaimed</dt><dd>Same direction, stronger wording. One of the shifts below was found.</dd>
+    <dt><span class="sw bg-bad"></span>Contradicted</dt><dd>The closest abstract sentence says the opposite.</dd>
+    <dt><span class="sw bg-gray"></span>Not addressed</dt><dd>No abstract sentence discusses the claim.</dd>
+    <dt><span class="sw bg-gray"></span>Undetermined</dt><dd>The abstract is not enough to decide. The tool says so instead of guessing; a tool that pretends to know would be committing the very failure it audits.</dd>
+    <dt><span class="sw bg-need"></span>Needs a source</dt><dd>A statistic, causal claim or confident assertion with no citation.</dd>
+  </dl>
+
+  <h2 class="sec-h">3. The wording shifts</h2>
+  <table class="shift-table">
+    <thead><tr><th>Shift</th><th>Example</th><th>Fallacy</th></tr></thead>
+    <tbody>
+      <tr><td>Correlation → causation</td><td><code>associated with</code> → <code>killed</code></td><td>False cause</td></tr>
+      <tr><td>Population extended</td><td><code>in vitro</code> → <code>patients</code></td><td>Hasty generalization</td></tr>
+      <tr><td>Scope extended</td><td>one setting → <code>all low-income countries</code></td><td>Hasty generalization</td></tr>
+      <tr><td>Hedge removed</td><td><code>warrants further investigation</code> → <code>cures</code></td><td>Overstatement</td></tr>
+      <tr><td>Effect inflated</td><td><code>modest</code> → <code>dramatically</code></td><td>Exaggeration</td></tr>
+    </tbody>
+  </table>
+  <p>Sentences that sound certain (“proves”, “clearly”, “well known”) but are not warranted get a second mark: <em>assertive, weakly supported</em>. That gap between how plausible a sentence sounds and how well it is supported is what the tool is built to measure.</p>
+
+  <h2 class="sec-h">4. Reasoning to check</h2>
+  <p>Separately from the sources, every sentence is read for six reasoning patterns. These are not verdicts. They are places to look again, each with a question to ask. They are found by word patterns, so the tool can miss them and can flag a sentence that is fine in context.</p>
+  <table class="shift-table">
+    <thead><tr><th>Pattern</th><th>Example</th><th>Question to ask</th></tr></thead>
+    <tbody>
+      <tr><td>Before and after <span class="shift-fallacy">post hoc</span></td><td><code>After the introduction of the tax</code>, rates fell</td><td>What else changed in the same period?</td></tr>
+      <tr><td>Single cause <span class="shift-fallacy">oversimplified cause</span></td><td>management <code>alone can</code> prevent</td><td>Would the result still hold if other factors changed?</td></tr>
+      <tr><td>Absolute wording <span class="shift-fallacy">overgeneralization</span></td><td><code>permanently</code>, <code>always</code>, <code>completely</code></td><td>Is there really no exception?</td></tr>
+      <tr><td>Appeal to consensus <span class="shift-fallacy">appeal to authority</span></td><td><code>Experts agree</code>, with nothing cited</td><td>Which experts or studies?</td></tr>
+      <tr><td>Only two options <span class="shift-fallacy">false dilemma</span></td><td><code>Either</code> we ban it <code>or</code> reefs disappear</td><td>Is there a third option?</td></tr>
+      <tr><td>Chain of consequences <span class="shift-fallacy">slippery slope</span></td><td><code>will inevitably lead to</code></td><td>What shows each step will follow?</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="sec-h">5. What v0.1 can’t do</h2>
+  <ul>
+    <li>It reads abstracts, not full papers. Evidence that appears only in the body is missed, which is why “Undetermined” exists.</li>
+    <li>Grey literature, books and non-English papers are often not found.</li>
+    <li>The checks are word rules. Overclaims that change meaning without changing the key words need the model-based checks planned for later versions.</li>
+    <li>English text only.</li>
+  </ul>
+
+  <h2 class="sec-h">6. Where your data goes</h2>
+  <ul>
+    <li><b>Your text</b> stays in the browser tab. It is never sent anywhere.</li>
+    <li><b>Reference details</b> (title, authors, year, DOI) go to <code>api.crossref.org</code> and <code>www.ebi.ac.uk</code> (Europe PMC).</li>
+    <li><b>Better sources</b> is off until you press its button on one sentence. Then up to five key words from that sentence, shown on screen before you press, go to <code>www.ebi.ac.uk</code> (Europe PMC). Each paper it returns is checked with the same rules as a cited source, and only papers whose abstract backs the sentence are labelled as supporting it.</li>
+    <li><b>Results</b> exist only on your screen and in files you download. There is no server, account or database.</li>
+  </ul>
+</main>
+
+<footer class="foot">
+  <p class="wrap">Epistemic Audit v0.1 · <a href="index.html">Back to the checker</a></p>
+</footer>
+<script src="count.js"></script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.crossref.org https://www.ebi.ac.uk https://*.goatcounter.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Epistemic Audit: AI citation checker for literature reviews</title>
+<meta name="description" content="Free citation checker for AI-written and human literature reviews. For every cited sentence it checks whether the source exists, whether it was retracted, and whether it actually supports the claim, flagging overclaims such as correlation stated as causation.">
+<link rel="canonical" href="https://epistemic-audit.com/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-48.png" sizes="48x48" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Epistemic Audit">
+<meta property="og:title" content="Epistemic Audit: AI citation checker for literature reviews">
+<meta property="og:description" content="Free citation checker for AI-written and human literature reviews. For every cited sentence it checks whether the source exists, whether it was retracted, and whether it actually supports the claim, flagging overclaims such as correlation stated as causation.">
+<meta property="og:url" content="https://epistemic-audit.com/">
+<meta property="og:image" content="https://epistemic-audit.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="author" content="Epistemic Audit">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"Epistemic Audit","url":"https://epistemic-audit.com/","applicationCategory":"EducationalApplication","operatingSystem":"Any (web browser)","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Checks whether each cited claim in a literature review is backed by the source it cites: source existence, retractions, and overclaims such as correlation stated as causation.","author":{"@type":"Organization","name":"Epistemic Audit","url":"https://epistemic-audit.com/"}}
+</script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="brand.css">
+</head><body>
+<header class="masthead">
+  <div class="wrap">
+<h1 class="ea-wordmark">
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+    <rect width="100" height="100" rx="24" fill="#141414"/>
+    <rect x="22" y="27" width="56" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.35"/>
+    <rect x="16" y="41" width="68" height="18" rx="5" fill="#FFC83D"/>
+    <rect x="22" y="46.5" width="46" height="7" rx="3.5" fill="#141414"/>
+    <rect x="22" y="66" width="38" height="7" rx="3.5" fill="#FFFFFF" fill-opacity="0.35"/>
+  </svg>
+  <span><span class="w1">epistemic</span> <span class="w2">audit</span></span>
+</h1>
+<p class="ea-tagline">Is this claim actually supported?</p>    <p class="lede">Paste a literature summary with its citations. For every cited sentence it checks two things: <b>does the source exist</b>, and <b>does it actually say that</b>. When it doesn’t, it can <b>find papers that do</b>. How each verdict is made is on the <a href="method.html">method page</a>.</p>
+    <ul class="key" aria-label="Colour key">
+      <li><span class="sw bg-ok"></span>warranted</li>
+      <li><span class="sw bg-part"></span>partly supported</li>
+      <li><span class="sw bg-over"></span>overclaimed or wrong details</li>
+      <li><span class="sw bg-bad"></span>contradicted or retracted</li>
+      <li><span class="sw bg-gray"></span>not found or can’t tell</li>
+      <li><span class="sw bg-need"></span>needs a source</li>
+      <li><span class="sw bg-reason"></span>reasoning to check</li>
+    </ul>
+  </div>
+</header>
+
+<main>
+  <section class="wrap compose" aria-label="Input">
+    <div class="compose-grid">
+      <div class="field">
+        <label for="text" class="field-label">Text to check</label>
+        <textarea id="text" rows="11" spellcheck="false" placeholder="An AI-written summary or your own draft, with citations like [1] or (Smith et al., 2020). English only for now."></textarea>
+        <p id="counter" class="counter">0 sentences · 0 citations · 0 / 8,000 characters</p>
+      </div>
+      <div class="field">
+        <label for="refs" class="field-label">References <span class="optional">optional</span></label>
+        <textarea id="refs" rows="11" spellcheck="false" placeholder="One per line. Numbered lists, APA, Vancouver and bare DOIs all work."></textarea>
+        <p class="counter">Without references, only inline DOIs can be checked.</p>
+      </div>
+    </div>
+    <div class="actions">
+      <p class="try">Try an example:
+        <button type="button" class="link" data-example="vaccines">vaccines and autism</button> ·
+        <button type="button" class="link" data-example="amr">AMR burden</button> ·
+        <button type="button" class="link" data-example="repurposed">a repurposed drug</button>
+      </p>
+      <button type="button" id="run" class="run">Run check</button>
+    </div>
+    <p id="input-error" class="input-error" role="alert" hidden></p>
+    <p class="privacy">Your text stays in this browser. Only reference details (title, authors, year, DOI) go to Crossref and Europe PMC. If you ask for better sources for a sentence, the few key words shown next to that button go to Europe PMC too.</p>
+  </section>
+
+  <section id="report" class="report" aria-labelledby="report-h" hidden>
+  <div class="wrap">
+    <h2 id="report-h" class="report-h">Checking…</h2>
+    <p id="summary" class="summary"></p>
+    <p id="status" class="status" role="status"></p>
+    <div id="progress" class="progress" aria-hidden="true"><span id="bar"></span></div>
+
+    <div id="manuscript" class="manuscript">
+      <div id="doc" class="doc"></div>
+      <ol id="notes" class="notes" aria-label="Verdicts"></ol>
+    </div>
+
+    <div id="detail" class="detail" hidden tabindex="-1"></div>
+
+    <h3 class="sub-h">References</h3>
+    <ol id="reflist" class="reflist"></ol>
+
+    <p class="export">Download this report as
+      <button type="button" class="link" id="dl-md">Markdown</button> or
+      <button type="button" class="link" id="dl-json">JSON</button>.
+    </p>
+  </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p class="wrap">Epistemic Audit v0.1 · rule-based checks against abstracts · <a href="method.html">Method</a>. A reviewing aid, not a final judgment.</p>
+</footer>
+
+<script src="count.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
