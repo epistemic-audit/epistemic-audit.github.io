@@ -21,8 +21,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="author" content="Epistemic Audit">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="brand.css"></head>
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="brand.css?v=6"></head>
 <body>
 <header class="masthead">
   <div class="wrap">
@@ -38,7 +38,8 @@
   <dl class="verdicts">
     <dt><span class="sw bg-ok"></span>Source matches</dt><dd>Found, and the title, first author and year agree.</dd>
     <dt><span class="sw bg-over"></span>Metadata error</dt><dd>The paper exists but a field is wrong, such as the year. Mixed-up citations land here.</dd>
-    <dt><span class="sw bg-gray"></span>Not found</dt><dd>Not in Crossref or Europe PMC. Reports from WHO, Gavi and other agencies are often not indexed, so this never means “fabricated”.</dd>
+    <dt><span class="sw bg-gray"></span>Not found</dt><dd>Cited as a journal article, but not in Crossref or Europe PMC. Worth checking: a journal article that can’t be found anywhere may not exist. It is never called “fabricated”.</dd>
+    <dt><span class="sw bg-gray"></span>Not indexed</dt><dd>The reference looks like a report, book or web page (WHO, Gavi, a ministry, a publisher, a link). These databases index journal papers, so the tool can’t check it and says so. Open it yourself.</dd>
     <dt><span class="sw bg-bad"></span>Retracted</dt><dd>Retraction Watch data, as distributed by Crossref, shows the paper was retracted.</dd>
   </dl>
 
@@ -47,7 +48,7 @@
   <dl class="verdicts">
     <dt><span class="sw bg-ok"></span>Warranted</dt><dd>An abstract sentence states the same finding, with no change in strength detected.</dd>
     <dt><span class="sw bg-part"></span>Partly supported</dt><dd>One or two neighbouring abstract sentences say part of the claim, but some of its words or figures are not there. The tool lists what is missing, which is often in the full text.</dd>
-    <dt><span class="sw bg-over"></span>Overclaimed</dt><dd>Same direction, stronger wording. One of the shifts below was found.</dd>
+    <dt><span class="sw bg-over"></span>Overclaimed</dt><dd>Same direction, stronger wording. One of the shifts below was found. When the sentence’s figure is in the abstract, the card says so separately: the number is right, the wording around it is not.</dd>
     <dt><span class="sw bg-bad"></span>Contradicted</dt><dd>The closest abstract sentence says the opposite.</dd>
     <dt><span class="sw bg-gray"></span>Not addressed</dt><dd>No abstract sentence discusses the claim.</dd>
     <dt><span class="sw bg-gray"></span>Undetermined</dt><dd>The abstract is not enough to decide. The tool says so instead of guessing; a tool that pretends to know would be committing the very failure it audits.</dd>
@@ -66,6 +67,7 @@
     </tbody>
   </table>
   <p>Sentences that sound certain (“proves”, “clearly”, “well known”) but are not warranted get a second mark: <em>assertive, weakly supported</em>. That gap between how plausible a sentence sounds and how well it is supported is what the tool is built to measure.</p>
+  <p><b>Strength of the claim.</b> Each sentence is also placed on the scale used in research on exaggerated science news (Sumner et al., BMJ 2014): no relationship, correlation, “may cause”, causes. When the sentence sits higher on that scale than every source sentence about it, it is marked overclaimed, even if the wording is paraphrased. A source sentence with no relationship word is left out of the comparison rather than guessed.</p>
   <p><b>A more careful wording.</b> When a shift is found, the evidence card offers a rewrite that undoes only that shift: <code>causes</code> becomes <code>is associated with</code>, <code>in patients</code> becomes the source’s <code>in vitro</code>, a dropped hedge comes back as <code>may</code>, <code>all low-income countries</code> becomes <code>the low-income countries studied</code>, and words like <code>clearly</code> are removed. Nothing else in the sentence is changed and nothing new is added. When no safe edit exists, no rewrite is offered. Read it before you use it.</p>
 
   <h2 class="sec-h">4. Reasoning to check</h2>
@@ -82,7 +84,21 @@
     </tbody>
   </table>
 
-  <h2 class="sec-h">5. What v0.1 can’t do</h2>
+  <h2 class="sec-h">5. How accurate is it?</h2>
+  <p>Measured on two public datasets labelled by people, on their held-out test sets. Neither was used to write the rules. Measured on 2 December 2026, rules only.</p>
+  <table class="shift-table">
+    <thead><tr><th>What was measured</th><th>Before</th><th>Now</th><th>Guessing</th></tr></thead>
+    <tbody>
+      <tr><td><b>Overclaims caught</b><br><span class="shift-fallacy">InSciOut: 563 press-release vs abstract conclusions, 122 exaggerated</span></td><td>4%</td><td>18%</td><td>100%</td></tr>
+      <tr><td><b>Overclaim flags that are right</b><br><span class="shift-fallacy">same set</span></td><td>26%</td><td>49%</td><td>22%</td></tr>
+      <tr><td><b>Unsupported claims flagged</b><br><span class="shift-fallacy">HealthVer: 1,823 claim–evidence pairs</span></td><td>85%</td><td>89%</td><td>100%</td></tr>
+      <tr><td><b>“Warranted” or “Partly supported” that are right</b><br><span class="shift-fallacy">same set</span></td><td>45%</td><td>46%</td><td>37%</td></tr>
+    </tbody>
+  </table>
+  <p>What this means: the rules are cautious. They flag most claims their evidence doesn’t back, and an overclaim flag is now right about half the time, more than twice as often as before. But they miss most overclaims that are written in different words, and a green verdict from rules alone is right less than half the time on paraphrased claims. Read a green verdict as “the words match”, not as “the source proves it”. Model-based checking is the next step and will be measured on the same sets.</p>
+  <p class="shift-fallacy">Datasets: HealthVer (Sarrouti et al., Findings of EMNLP 2021, CC BY 4.0); InSciOut press-release pairs from Sumner et al. (BMJ 2014) and Bratton et al. (2019) as released by Wright &amp; Augenstein (EMNLP 2021). “Guessing” is what flagging every sentence would score: it catches everything, but most of its flags are wrong.</p>
+
+  <h2 class="sec-h">6. What v0.1 can’t do</h2>
   <ul>
     <li>It reads abstracts, not full papers. Evidence that appears only in the body is missed, which is why “Undetermined” exists.</li>
     <li>Grey literature, books and non-English papers are often not found.</li>
@@ -90,11 +106,11 @@
     <li>English text only.</li>
   </ul>
 
-  <h2 class="sec-h">6. Where your data goes</h2>
+  <h2 class="sec-h">7. Where your data goes</h2>
   <ul>
     <li><b>Your text</b> stays in the browser tab. It is never sent anywhere.</li>
     <li><b>Reference details</b> (title, authors, year, DOI) go to <code>api.crossref.org</code>, <code>www.ebi.ac.uk</code> (Europe PMC) and <code>api.openalex.org</code> (a DOI only).</li>
-    <li><b>Better sources</b> is off until you press its button on one sentence. Then up to five key words from that sentence, shown on screen before you press, go to <code>www.ebi.ac.uk</code> (Europe PMC). Each paper it returns is checked with the same rules as a cited source, and only papers whose abstract backs the sentence are labelled as supporting it. For now it searches Europe PMC only, so it finds sources for biomedical and life-science topics; other fields are planned.</li>
+    <li><b>Better sources</b> is off until you press its button on one sentence. Then up to five key words from that sentence, shown on screen before you press, go to <code>www.ebi.ac.uk</code> (Europe PMC). Each paper it returns is checked with the same rules as a cited source, and only papers whose abstract backs the sentence are labelled as supporting it. A sentence built on a figure (“4.95 million”) is only matched to papers that report that figure. For now it searches Europe PMC only, so it finds sources for biomedical and life-science topics; other fields are planned.</li>
     <li><b>Results</b> exist only on your screen and in files you download. There is no server, account or database.</li>
     <li><b>Recent checks</b> (your last few texts and their counts) are saved in this browser’s local storage, so you can reopen them and see what changed when you re-check. They never leave the browser. <i>Clear</i> under the list deletes them.</li>
   </ul>
@@ -103,6 +119,6 @@
 <footer class="foot">
   <p class="wrap">Epistemic Audit v0.1 · <a href="index.html">Back to the checker</a></p>
 </footer>
-<script src="count.js"></script>
+<script src="count.js?v=6"></script>
 </body>
 </html>
