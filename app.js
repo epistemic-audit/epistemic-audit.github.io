@@ -159,6 +159,13 @@ function numbersIn(text) {
   return out;
 }
 
+/** A figure as the sentence writes it, with its unit: "4.95" → "4.95 million". */
+function figureIn(text, n) {
+  const norm = normNumbers(text);
+  const m = norm.match(new RegExp('(^|[^0-9.])(' + String(n).replace('.', '\\.') + ')(\\s?(?:%|per ?cent|million|billion|thousand|-fold|fold))?', 'i'));
+  return m ? fmtNum(m[2]) + (m[3] || '') : fmtNum(n);
+}
+
 /** 657461 → "657,461" for display; years and small numbers stay as they are. */
 function fmtNum(n) {
   const x = Number(n);
@@ -361,7 +368,7 @@ function matchText(re, s) { const m = s && s.match(re); return m ? m[0] : null; 
 const SHIFT = {
   causal: {
     name: 'Correlation → causation', fallacy: 'false cause (cum hoc)',
-    needs: 'A causal design such as a randomized trial, or keep the source’s wording ("associated with").',
+    needs: 'Keep the source’s wording ("associated with"), or cite a study built to estimate cause: a trial, or for population questions where a trial is impossible, a causal-inference analysis (natural experiment, Mendelian randomization, or an attributable-burden estimate).',
   },
   population: {
     name: 'Population extended', fallacy: 'hasty generalization',
@@ -380,6 +387,26 @@ const SHIFT = {
     needs: 'Use the size of effect the source reports.',
   },
 };
+
+/* ---------- claim strength, the scale used by Sumner et al. (BMJ 2014) for exaggeration in science news:
+ * 0 no relationship · 1 correlation · 2 conditional causation (may/could cause) · 3 causation. */
+const STR = {
+  none: /\b(no (?:significant |clear |strong |discernible |measurable )?(?:association|associations|difference|differences|effect|effects|evidence|link|relationship|benefit|change|improvement)s?|not (?:significantly )?(?:associated|linked|related|correlated|supported)|(?:did|does|do|may) not (?:have )?(?:affect|change|improve|reduce|increase|alter|differ|identify)\w*|lacks? (?:strong |good |any )?(?:scientific )?evidence|little (?:or no )?evidence|unrelated to)\b/i,
+  assoc: /\b(associated with|association (?:between|with)|linked (?:to|with)|link between|correlat\w*|related to|relationship between|more likely|less likely|(?:higher|lower|increased|reduced|greater) (?:risk|odds|rates?|likelihood)|odds ratios?|predict(?:s|ed|or|ive)?|risk (?:factor|marker))\b/i,
+  cause: /\b(caus(?:e|es|ed|ing)|lead(?:s|ing)? to|led to|result(?:s|ed|ing)? in|improv(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|lower(?:s|ed|ing)?|rais(?:e|es|ed|ing)|cut(?:s|ting)?|help(?:s|ed|ing)?|reliev(?:e|es|ed|ing)|enhanc(?:e|es|ed|ing)|boost(?:s|ed|ing)?|sav(?:e|es|ed|ing)|protect(?:s|ed|ing)?|prevent(?:s|ed|ing)?|affect(?:s|ed|ing)?|influenc(?:e|es|ed|ing)|activat(?:e|es|ed|ing)|determin(?:e|es|ed|ing)|driv(?:e|es|en|ing)|drove|trigger(?:s|ed|ing)?|impair(?:s|ed|ing)?|damag(?:e|es|ed|ing)|worsen(?:s|ed|ing)?|benefit(?:s|ed|ing)?|promot(?:e|es|ed|ing)|inhibit(?:s|ed|ing)?|induc(?:e|es|ed|ing)|cur(?:e|es|ed|ing)|kill(?:s|ed|ing)?|(?:beneficial |harmful )?effects? of|mitigat(?:e|es|ed|ing)|makes?|made)\b/i,
+  hedge: /\b(may|might|could|can|would|suggest(?:s|ed|ing)?|possib(?:le|ly)|potential(?:ly)?|appear(?:s|ed)? to|likely to|probably|hypothes[ie]s|warrants?)\b/i,
+};
+function strength(text) {
+  const t = stripCitations(text);
+  if (STR.none.test(t)) return { level: 0, cue: matchText(STR.none, t) };
+  const assoc = matchText(STR.assoc, t), cause = matchText(STR.cause, t), hedge = matchText(STR.hedge, t);
+  if (assoc && (!cause || t.toLowerCase().indexOf(assoc.toLowerCase()) <= t.toLowerCase().indexOf(cause.toLowerCase()))) return { level: 1, cue: assoc };
+  if (cause && hedge) return { level: 2, cue: hedge, verb: cause };
+  if (cause) return { level: 3, cue: cause, verb: cause };
+  if (assoc) return { level: 1, cue: assoc };
+  // No relationship word at all: the strength is unknown, and unknown is never compared.
+  return { level: null, cue: null };
+}
 
 /* =====================================================================
  * 4. Judging a claim against an abstract (axis B, rules only)
@@ -455,6 +482,7 @@ function judge(claimRaw, ev) {
   // Numbers in the claim that the abstract never mentions
   const absNums = numbersIn(ev.abstract);
   const missing = [...numbersIn(claim)].filter(n => !absNums.has(n));
+  res.figuresFound = [...numbersIn(claim)].filter(n => absNums.has(n) && !/^(19|20)\d{2}$/.test(n));
   if (missing.length) res.reasons.push(`Figure not found in the abstract: ${missing.map(fmtNum).join(', ')}.`);
 
   // Context around a shared number gives a tighter source window
@@ -475,6 +503,9 @@ function judge(claimRaw, ev) {
     const sAssoc = matchText(LEX.assoc, ctx);
     if (sAssoc && !LEX.causal.test(ctx.replace(sAssoc, ''))) {
       res.shifts.push({ type: 'causal', sourceCue: sAssoc, claimCue: cCausal, sourceSentence: ctxSentence });
+      // Burden studies often give both: deaths "associated with" and a smaller number "attributable to" the cause.
+      const attr = sents.find(t => /\battributable to\b/i.test(t) && overlap(ct, new Set(tokens(t))) >= 0.2);
+      if (attr) res.notes.push('The abstract also gives a figure “attributable to” the cause, which is its causal estimate. If the sentence says the cause killed people, that is the number to use; otherwise keep “associated with”.');
     }
   }
 
@@ -492,10 +523,24 @@ function judge(claimRaw, ev) {
 
   // ③ hedge removed
   if (!LEX.hedge.test(claim) && !claimNeg) {
-    const candidates = [best.text, ...sents.slice(-2)].filter(Boolean);
+    // Single sentences only, and only ones about the claim: a hedge on someone else's point
+    // ("several trials are testing possible therapies") is not a hedge on this finding.
+    const subject = tokens(claim)[0];
+    const about = t => { const tk = new Set(tokens(t)); return overlap(ct, tk) >= 0.25 || (subject && tk.has(subject)); };
+    const windowSents = best.i >= 0 ? sents.slice(best.i, best.j + 1) : [];
+    const candidates = [...new Set([...windowSents, ...sents.slice(-2)])].filter(about);
+    const hedgeOn = t => {
+      const m = t.match(new RegExp(LEX.hedge.source, 'ig')) || [];
+      // "possible therapies": an adjective on a noun the claim never mentions describes something else
+      return m.find(h => {
+        if (!/^(possible|potential)$/i.test(h)) return true;
+        const next = (t.slice(t.toLowerCase().indexOf(h.toLowerCase()) + h.length).match(/[A-Za-z-]+/) || [''])[0];
+        return tokens(next).some(x => ct.has(x));
+      }) || null;
+    };
     for (const s of candidates) {
-      const h = matchText(LEX.hedge, s);
-      if (h && overlap(ct, new Set(tokens(s))) >= (s === best.text ? 0.01 : 0.25)) {
+      const h = hedgeOn(s);
+      if (h) {
         const firm = matchText(LEX.certain, claim) || matchText(LEX.causal, claim);
         if (firm) res.shifts.push({ type: 'hedge', sourceCue: h, claimCue: firm, sourceSentence: s }); // only a firm claim drops a hedge
         break;
@@ -508,9 +553,24 @@ function judge(claimRaw, ev) {
   const sWeak = matchText(LEX.weak, best.text);
   if (cInt && sWeak) res.shifts.push({ type: 'effect', sourceCue: sWeak, claimCue: cInt, sourceSentence: best.text });
 
-  if ((ev.pubTypes || []).some(t => /review|meta-analys/i.test(t))) {
-    res.notes.push('The source is a review or meta-analysis. Check whether the primary studies it covers support the claim.');
+  // ⑤ strength: the sentence states a stronger relationship than the source does (Sumner et al. scale).
+  // Read against the source sentences about the claim, so it works even when the wording is paraphrased.
+  if (!res.shifts.some(x => x.type === 'causal' || x.type === 'hedge') && !claimNeg) {
+    const cs = strength(claim);
+    const near = sents.filter(t => overlap(ct, new Set(tokens(t))) >= 0.1);
+    const pool = near.length ? near : sents;
+    const ss = pool.map(t => ({ t, ...strength(t) })).filter(x => x.level !== null).sort((a, b) => b.level - a.level)[0];
+    if (ss && cs.level !== null && cs.level >= 2 && cs.level > ss.level) {
+      res.strengthShift = true;
+      res.shifts.push(cs.level === 3 && ss.level === 2
+        ? { type: 'hedge', sourceCue: ss.cue, claimCue: cs.verb || cs.cue, sourceSentence: ss.t }
+        : { type: 'causal', sourceCue: ss.cue, claimCue: cs.verb || cs.cue, sourceSentence: ss.t });
+    }
   }
+
+  // Only when it is clearly a review, and only when it is being used as support: a modelling study is not a review.
+  const isReview = /\b(review|meta-analys[ie]s)\b/i.test(ev.title || '') || (ev.pubTypes || []).some(t => /systematic review|meta-analysis/i.test(t));
+  if (isReview) res.notes.push('This source summarises other studies. For a specific finding, the original study is often the better citation.');
 
   // Verdict
   // Negation is read where the claim's verb is: the sentence(s) that share its "reduced", "causes", "increased"…
@@ -520,11 +580,14 @@ function judge(claimRaw, ev) {
   const verbSents = verbTok.size ? [...new Set([...windowIdx, bestSingle.i])].filter(i => i >= 0 && [...verbTok].some(t => sentTok[i].has(t))) : [];
   const srcNeg = verbSents.length ? verbSents.some(i => LEX.neg.test(sents[i])) : LEX.neg.test(bestSingle.text);
   const absent = missingWords(claim, absTok);
+  // A short claim matches anything on its topic by ratio alone; support needs enough words in common, not just a high share.
+  const bestTok = best.i >= 0 ? new Set(sentTok.slice(best.i, best.j + 1).flatMap(x => [...x])) : new Set();
+  const shared = [...ct].filter(t => bestTok.has(t)).length;
   // Direction: a related sentence that moves the other way, and none that moves the same way.
   const related = singles.filter(x => x.score >= 0.25);
   const sameWay = related.some(x => sameMove(claim, x.text));
   const flip = !sameWay && !claimNeg ? related.filter(x => flipped(claim, x.text)).sort((a, b) => b.score - a.score)[0] || null : null;
-  if (res.shifts.length && best.score >= 0.2) {
+  if (res.shifts.length && (best.score >= 0.2 || (res.strengthShift && (best.score >= 0.1 || res.coverage >= 0.2)))) {
     res.verdict = 'B2';
     res.needs = [...new Set(res.shifts.map(s => SHIFT[s.type].needs))].join(' ');
   } else if ((verbSents.length ? best.score : bestSingle.score) >= 0.35 && claimNeg !== srcNeg) {
@@ -542,9 +605,9 @@ function judge(claimRaw, ev) {
     res.verdict = 'B3';
     res.reasons.push('No sentence in the abstract discusses what the claim says.');
     res.needs = 'A source that addresses this claim directly, or a citation to the part of this paper that does.';
-  } else if (best.score >= 0.4 && res.coverage >= 0.5 && !missing.length) {
+  } else if (best.score >= 0.4 && res.coverage >= 0.5 && !missing.length && shared >= 3 && claimNeg === srcNeg) {
     res.verdict = 'B1';
-  } else if (best.score >= 0.3 || (res.coverage >= 0.4 && best.score >= 0.25)) {
+  } else if ((best.score >= 0.3 || (res.coverage >= 0.4 && best.score >= 0.25)) && shared >= 2 && claimNeg === srcNeg) {
     res.verdict = 'B6';
     res.reasons.push(`Abstract ${res.best.label} ${best.j > best.i ? 'say' : 'says'} part of this.`);
     if (absent.length) res.reasons.push(`Not in the abstract: ${absent.join(', ')}.`);
@@ -577,6 +640,7 @@ const ASSOC_VERB = [
   [/^(?:increas(?:e|es|ed)|rais(?:e|es|ed)|doubl(?:e|es|ed))$/i, ' higher'],
   [/^(?:prevent(?:s|ed)?|protect(?:s|ed)? against)$/i, ' a lower risk of'],
   [/^(?:improv(?:e|es|ed))$/i, ' better'],
+  [/^(?:kill(?:s|ed)?)$/i, ' the deaths of'],
 ];
 // The source's own words, so the new wording matches what the abstract says.
 const MODEL_PHRASE = [
@@ -631,7 +695,10 @@ function rewriteClaim(text, shifts, gapCue) {
         if (!map) continue;
         const before = text.slice(Math.max(0, at - 6), at).toLowerCase();
         const be = /\b(is|are|was|were) $/.test(before) || /^(responsible for|due to|because of|attributable to)$/i.test(cue) ? '' : isPast(cue) ? (pluralBefore(text, at) ? 'were ' : 'was ') : isBare(cue) ? 'are ' : 'is ';
-        add(at, cue.length, `${be}associated with${map[1]}`);
+        // an adverb that insists on the cause goes too: "directly killed" → "was associated with the deaths of"
+        const adv = text.slice(0, at).match(/\b(directly|single-handedly|solely|alone)\s+$/i);
+        const from = adv ? at - adv[0].length : at;
+        add(from, cue.length + (at - from), `${be}associated with${map[1]}`);
       } else {
         add(at, cue.length, isPast(cue) ? `may have ${cue}` : `may ${isBare(cue) ? cue : baseVerb(cue)}`);
       }
@@ -696,7 +763,8 @@ function rewriteClaim(text, shifts, gapCue) {
 function classifyUncited(s) {
   if (wordCount(s) < 5) return 'C2';
   if (LEX.opinion.test(s) || LEX.hedge.test(s)) return 'C3';
-  if (LEX.stat.test(s) || LEX.causal.test(s) || LEX.certain.test(s) || LEX.reasoning.test(s)) return 'C1';
+  // "Because…, it can…" is an inference, not a fact to cite: reasoning patterns handle that separately.
+  if (LEX.stat.test(s) || LEX.causal.test(s) || LEX.certain.test(s)) return 'C1';
   return 'C2';
 }
 
@@ -816,6 +884,13 @@ function fromEPMC(r) {
   };
 }
 
+/** Reports, books and web pages: real sources that journal databases don't index. A journal article stays a journal article. */
+function looksGrey(text) {
+  if (/\bjournal\b|\b\d+\s*\(\d+\)\s*:\s*\d+/i.test(text)) return false;
+  return /\b(WHO|World Health Organi[sz]ation|Gavi|UNICEF|UNAIDS|UNESCO|UNDP|United Nations|World Bank|IMF|OECD|CDC|Centers for Disease|NICE|Ministry|Government|Department of|Agency|Commission|Institute|Foundation|Council|report|brief|guidelines?|white paper|working paper|fact ?sheet|ISBN|Press|edition|eds?\.|https?:\/\/|www\.)/.test(text)
+    || /\b(report|guideline|working paper|policy brief|press)\b/i.test(text);
+}
+
 async function checkSource(ref) {
   let rec = null, how = null, closest = null, netErr = null;
   // A database that can't be reached is not evidence that a paper doesn't exist,
@@ -853,12 +928,18 @@ async function checkSource(ref) {
   }
 
   if (!rec && netErr) throw netErr;
+  if (!rec && !ref.doi && looksGrey(ref.body || ref.title || '')) {
+    return {
+      verdict: 'A5', how: null, rec: null, closest, mismatches: [],
+      reason: 'This looks like a report, book or web page. Crossref and Europe PMC index journal papers, so not finding it here says nothing about whether it exists. Open it and check the claim yourself.',
+    };
+  }
   if (!rec) {
     return {
       verdict: 'A3', how: null, rec: null, closest, mismatches: [],
       reason: ref.doi
         ? 'The DOI is not registered and no paper with this title was found in Crossref or Europe PMC.'
-        : 'No paper with this title was found in Crossref or Europe PMC. Reports from WHO, Gavi and other agencies are often not indexed, so this is not proof the source is fabricated.',
+        : 'It is cited as a journal article, but no paper with this title was found in Crossref or Europe PMC. Check the title and journal: a journal article that can’t be found anywhere may not exist. (Reports and books are marked “Not indexed” instead.)',
     };
   }
 
@@ -867,14 +948,18 @@ async function checkSource(ref) {
   if (how === 'DOI match' && tSim !== null && ref.title && wordCount(ref.title) >= 3 && tSim < 0.5) {
     mismatches.push({ field: 'Title', cited: ref.title, record: rec.title, note: 'The DOI points to a different paper.' });
   }
+  const minor = [];
   if (ref.year && rec.years.length && !rec.years.includes(ref.year)) {
-    mismatches.push({ field: 'Year', cited: String(ref.year), record: rec.years.slice().sort().join(' / ') });
+    const y = { field: 'Year', cited: String(ref.year), record: rec.years.slice().sort().join(' / ') };
+    // Online-first and print dates are often a year apart: worth a note, not an error.
+    if (rec.years.some(r => Math.abs(r - ref.year) === 1)) minor.push({ ...y, note: 'Online and print years often differ by one.' });
+    else mismatches.push(y);
   }
   if (ref.firstAuthor && rec.families.length && !rec.families.some(f => normName(f) === normName(ref.firstAuthor))) {
     mismatches.push({ field: 'Author', cited: ref.firstAuthor, record: rec.authorLine });
   }
   const verdict = rec.retracted ? 'A4' : mismatches.length ? 'A2' : 'A1';
-  return { verdict, how, rec, closest, mismatches, reason: '' };
+  return { verdict, how, rec, closest, mismatches, minor, reason: '' };
 }
 
 /**
@@ -976,6 +1061,7 @@ const VERDICT = {
   A1: { label: 'Source matches', tone: 'ok' },
   A2: { label: 'Metadata error', tone: 'over' },
   A3: { label: 'Not found', tone: 'gray' },
+  A5: { label: 'Not indexed', tone: 'gray' },
   A4: { label: 'Retracted', tone: 'bad' },
   B1: { label: 'Warranted', tone: 'ok' },
   B6: { label: 'Partly supported', tone: 'part' },
@@ -988,7 +1074,7 @@ const VERDICT = {
   ERR: { label: 'Couldn’t check', tone: 'gray' },
   PENDING: { label: 'Checking…', tone: 'pending' },
 };
-const SENTENCE_ORDER = ['B1', 'B6', 'A4', 'B4', 'B2', 'B3', 'B5', 'A3', 'ERR'];
+const SENTENCE_ORDER = ['B1', 'B6', 'A4', 'B4', 'B2', 'B3', 'B5', 'A3', 'A5', 'ERR'];
 
 function sentenceVerdict(s) {
   if (s.kind !== 'cited') return s.kind === 'C1' ? 'C1' : s.kind === 'R' ? 'R1' : null;
@@ -997,7 +1083,7 @@ function sentenceVerdict(s) {
     const st = l.ref.state;
     if (!st || st.pending) return 'PENDING';
     if (st.error) return 'ERR';
-    if (st.a.verdict === 'A3' || st.a.verdict === 'A4') return st.a.verdict;
+    if (st.a.verdict === 'A3' || st.a.verdict === 'A4' || st.a.verdict === 'A5') return st.a.verdict;
     const j = st.judgements && st.judgements.get(s);
     return j ? j.verdict : 'PENDING';
   });
@@ -1034,7 +1120,7 @@ const EXAMPLES = {
     text:
 `Ivermectin cures COVID-19 in patients, cutting viral load 5000-fold [1]. Because the drug is already approved for other uses, it can be deployed immediately in low-income settings. Repurposed drugs may shorten development timelines, although trials are still needed.`,
     refs:
-`[1] Caly L, Druce JD, Catton MG, Jans DA, Wagstaff KM. The FDA-approved drug ivermectin inhibits the replication of SARS-CoV-2 in vitro. Antiviral Research. 2021;178:104787. doi:10.1016/j.antiviral.2020.104787`,
+`[1] Caly L, Druce JD, Catton MG, Jans DA, Wagstaff KM. The FDA-approved drug ivermectin inhibits the replication of SARS-CoV-2 in vitro. Antiviral Research. 2020;178:104787. doi:10.1016/j.antiviral.2020.104787`,
   },
 };
 
@@ -1085,7 +1171,7 @@ if (typeof document !== 'undefined') {
   const state = { sentences: [], refs: [], text: '', refsText: '', selected: null, total: 0, done: 0, finished: false, failed: 0, summaryKey: '', prev: null, saved: false };
   const ISSUE = v => Boolean(v) && v !== 'B1' && v !== 'PENDING';
   // How far a verdict is from "warranted", to tell a closer wording from a weaker one.
-  const SEV = { B1: 0, B6: 1, C1: 1, R1: 1, B5: 2, ERR: 2, B3: 3, B2: 4, A3: 4, B4: 5, A4: 5, PENDING: 0 };
+  const SEV = { B1: 0, B6: 1, C1: 1, R1: 1, B5: 2, ERR: 2, B3: 3, B2: 4, A3: 4, A5: 2, B4: 5, A4: 5, PENDING: 0 };
   const flagged = () => state.sentences.filter(s => s.el);
 
   /* ---------- per-link helpers */
@@ -1098,7 +1184,7 @@ if (typeof document !== 'undefined') {
     const st = l.ref.state;
     if (!st || (st.pending && !st.a)) return 'PENDING';
     if (st.error) return 'ERR';
-    if (st.a.verdict === 'A3' || st.a.verdict === 'A4') return st.a.verdict;
+    if (st.a.verdict === 'A3' || st.a.verdict === 'A4' || st.a.verdict === 'A5') return st.a.verdict;
     const j = judgementOf(s, l);
     return j ? j.verdict : 'PENDING';
   }
@@ -1128,6 +1214,7 @@ if (typeof document !== 'undefined') {
     const label = l ? describeCite(l.cite) : '';
     if (v === 'A3') return l && !l.ref ? `${label} has no entry in your references.` : `${label} isn’t in Crossref or Europe PMC.`;
     if (v === 'A4') return `${label} has been retracted.`;
+    if (v === 'A5') return `${label} looks like a report or book, which these databases don’t index. Check it yourself.`;
     const j = judgementOf(s, l);
     const meta = l.ref && l.ref.state && l.ref.state.a && l.ref.state.a.mismatches.length
       ? ` Also: ${l.ref.state.a.mismatches.map(m => m.field.toLowerCase()).join(', ')} wrong in the reference.` : '';
@@ -1137,6 +1224,7 @@ if (typeof document !== 'undefined') {
       if (x.sourceCue) frag.append(el('code', { text: x.sourceCue }), ' → ', el('code', { text: x.claimCue || '' }));
       else frag.append(SHIFT[x.type].name, ': ', el('code', { text: x.claimCue || '' }));
       if (j.shifts.length > 1) frag.append(` and ${j.shifts.length - 1} more`);
+      if (j.figuresFound && j.figuresFound.length) frag.append('. The figure matches; the wording doesn’t');
       if (meta) frag.append('.', meta);
       return frag;
     }
@@ -1277,7 +1365,7 @@ if (typeof document !== 'undefined') {
   /* ---------- summary + progress */
   const PHRASE = {
     B1: 'warranted', B6: 'partly supported', B2: 'overclaimed', B4: 'contradicted by its source', A4: 'citing a retracted paper',
-    B3: 'citing a source that doesn’t address it', B5: 'undetermined', A3: 'citing a source that wasn’t found',
+    B3: 'citing a source that doesn’t address it', B5: 'undetermined', A3: 'citing a source that wasn’t found', A5: 'citing a report or book to check yourself',
     ERR: 'couldn’t be checked', C1: 'needs a source',
   };
   function renderSummary() {
@@ -1293,8 +1381,8 @@ if (typeof document !== 'undefined') {
     h.textContent = pending ? `Checking ${fl.length} claim${fl.length === 1 ? '' : 's'}…` : `${fl.length} claim${fl.length === 1 ? '' : 's'} checked`;
     const counts = {};
     for (const s of fl) if (s.shown !== 'PENDING') counts[s.shown] = (counts[s.shown] || 0) + 1;
-    const order = ['B1', 'B6', 'B2', 'B4', 'A4', 'B3', 'B5', 'A3', 'ERR', 'C1'];
-    const key = order.map(v => counts[v] || 0).join(',') + (pending ? 'p' : '');
+    const order = ['B1', 'B6', 'B2', 'B4', 'A4', 'B3', 'B5', 'A3', 'A5', 'ERR', 'C1'];
+    const key = order.map(v => counts[v] || 0).join(',') + (pending ? 'p' : 'd');
     if (key === state.summaryKey) return;
     state.summaryKey = key;
     const parts = order.filter(v => counts[v]).map(v => el('b', { class: `t-${tone(v)}`, text: `${counts[v]} ${PHRASE[v]}` }));
@@ -1305,7 +1393,12 @@ if (typeof document !== 'undefined') {
     });
     const nFlag = pending ? 0 : state.sentences.filter(x => x.flags && x.flags.length).length;
     const reasonLine = nFlag ? [' ', el('span', { class: 't-reason' }, `Reasoning worth a second look in ${nFlag} sentence${nFlag === 1 ? '' : 's'}.`)] : [];
-    sum.replaceChildren(...(parts.length ? [...out, '.', ...reasonLine] : reasonLine.length ? reasonLine.slice(1) : ['Verdicts appear as each source comes back.']));
+    // Sentences that weren't checked, and why, so the counts add up.
+    const rest = pending ? [] : state.sentences.filter(x => !x.el && wordCount(x.text) >= 3);
+    const c3 = rest.filter(x => x.kind === 'C3').length, c2 = rest.length - c3;
+    const why = [c3 ? `${c3} hedged or stated as a view` : '', c2 ? `${c2} background with no figure or cause` : ''].filter(Boolean).join(', ');
+    const restLine = rest.length ? [' ', el('span', { class: 'sum-rest', text: `${rest.length} other sentence${rest.length === 1 ? '' : 's'} not checked (${why}), so no source is needed.` })] : [];
+    sum.replaceChildren(...(parts.length ? [...out, '.', ...reasonLine, ...restLine] : reasonLine.length ? [...reasonLine.slice(1), ...restLine] : ['Verdicts appear as each source comes back.']));
     sum.classList.remove('fresh'); void sum.offsetWidth; sum.classList.add('fresh');
   }
 
@@ -1432,8 +1525,9 @@ if (typeof document !== 'undefined') {
       body.dataset.v = v;
       const kids = [el('p', { class: 'ref-raw', text: r.body }), el('span', { class: `ref-v t-${tone(v)}${v !== 'PENDING' ? ' enter' : ''}`, text: VERDICT[v].label })];
       if (st && st.a && st.a.mismatches.length) kids.push(el('p', { class: 'ref-note', text: st.a.mismatches.map(m => `${m.field}: cited ${m.cited}, record says ${m.record}.`).join(' ') }));
+      if (st && st.a && st.a.minor && st.a.minor.length) kids.push(el('p', { class: 'ref-note', text: st.a.minor.map(m => `${m.field}: cited ${m.cited}, record says ${m.record}. ${m.note}`).join(' ') }));
       if (st && st.a && st.a.verdict === 'A4') kids.push(el('p', { class: 'ref-note', text: 'Retracted. Citing it is fine only when the text discusses the retraction.' }));
-      if (st && st.a && st.a.verdict === 'A3') kids.push(el('p', { class: 'ref-note', text: st.a.reason }));
+      if (st && st.a && (st.a.verdict === 'A3' || st.a.verdict === 'A5')) kids.push(el('p', { class: 'ref-note', text: st.a.reason }));
       if (st && st.error) kids.push(el('p', { class: 'ref-note', text: `Couldn’t check: ${st.error}, three tries. This says nothing about whether the paper exists. Run the check again later.` }));
       body.replaceChildren(...kids);
     });
@@ -1562,7 +1656,7 @@ if (typeof document !== 'undefined') {
    * Opt-in, one sentence at a time. Only the key words shown on screen go to Europe PMC.
    * Every candidate is put through the same judge() as the cited source, so a paper is
    * only called supporting when its own abstract says so. */
-  const SUGGEST_FOR = new Set(['B6', 'B2', 'B3', 'B4', 'B5', 'A3', 'A4', 'C1']);
+  const SUGGEST_FOR = new Set(['B6', 'B2', 'B3', 'B4', 'B5', 'A3', 'A5', 'A4', 'C1']);
   const CUE_RES = [LEX.causal, LEX.certain, LEX.intens, LEX.broad, LEX.hedge, LEX.assoc, LEX.opinion, LEX.reasoning, LEX.neg];
   const GENERIC = new Set(('other uses already immediately most many much some well often highly still across within without per fold ' +
     'nationwide cohort cohorts trial trials analysis analyses systematic review reviews meta-analysis sample samples survey surveys ' +
@@ -1576,6 +1670,9 @@ if (typeof document !== 'undefined') {
     words.forEach((w, i) => {
       const lw = w.toLowerCase();
       if (lw.length < 3 || STOP.has(lw) || GENERIC.has(lw) || seen.has(lw)) return;
+      if (/ly$/.test(lw) && lw.length > 4) return; // "directly", "significantly": how it's said, not what it's about
+      if (/ing$/.test(lw) && lw.length > 5 && !/^[A-Z]/.test(w)) return; // "cutting", "reducing": the verb, not the topic
+      if (/^(?:million|billion|thousand|hundred|percent|people|persons|deaths|cases)$/.test(lw)) return;
       if (CUE_RES.some(re => re.test(w))) return; // the wording under audit is not a search term
       seen.add(lw);
       out.push({ w, i, score: (/[A-Z].*[A-Z]|\d/.test(w) ? 100 : 0) + w.length });
@@ -1615,12 +1712,15 @@ if (typeof document !== 'undefined') {
     if (!used.length) used = [tries[0].join(' AND ')];
     step(`Reading ${pool.length} abstract${pool.length === 1 ? '' : 's'} and checking each against your sentence`);
     const judged = pool.map(ev => ({ ev, j: judge(s.text, ev), claim: s.text }));
+    // A sentence built on a figure is only backed by a paper that reports that figure.
+    const figs = [...numbersIn(stripCitations(s.text))].filter(n => !/^(19|20)\d{2}$/.test(n) && (n.includes('.') || +n >= 100));
+    const hasFig = x => !figs.length || figs.some(n => numbersIn(x.ev.abstract).has(n));
     const byScore = (a, b) => b.j.best.score - a.j.best.score;
-    const supports = judged.filter(x => x.j.verdict === 'B1').sort(byScore).slice(0, 3);
-    const partial = supports.length ? [] : judged.filter(x => x.j.verdict === 'B6').sort(byScore).slice(0, 3);
+    const supports = judged.filter(x => x.j.verdict === 'B1' && hasFig(x)).sort(byScore).slice(0, 3);
+    const partial = supports.length ? [] : judged.filter(x => x.j.verdict === 'B6' && hasFig(x)).sort(byScore).slice(0, 3);
     const related = supports.length || partial.length ? [] : judged
-      .filter(x => x.j.best && x.j.best.score >= 0.3).sort(byScore).slice(0, 3);
-    return { kw: used, supports, partial, related, read: pool.length };
+      .filter(x => x.j.best && x.j.best.score >= (figs.length ? 0.45 : 0.3) && hasFig(x)).sort(byScore).slice(0, 3);
+    return { kw: used, supports, partial, related, read: pool.length, figure: figs.length ? figureIn(stripCitations(s.text), figs[0]) : null };
   }
 
   function refString(ev) {
@@ -1678,10 +1778,13 @@ if (typeof document !== 'undefined') {
     if (!SUGGEST_FOR.has(v)) return null;
     const kw = claimKeywords(s.text);
     const wrap = el('div', { class: 'src suggest' });
-    const btn = el('button', { type: 'button', class: 'sug-btn', text: 'Find better sources' });
+    // Overclaimed against a real, matching source: the fix is the wording, not a new paper.
+    const wordingIsTheFix = v === 'B2' && (s.links || []).some(l => { const j = judgementOf(s, l); return j && j.verdict === 'B2'; });
+    const btn = el('button', { type: 'button', class: 'sug-btn', text: wordingIsTheFix ? 'Search anyway' : 'Find better sources' });
     const out = el('div', { class: 'sug-out', 'aria-live': 'polite' });
     wrap.append(
-      el('p', { class: 'needs-h', text: v === 'C1' ? 'Sources that could back it' : 'Better sources' }),
+      el('p', { class: 'needs-h', text: v === 'C1' ? 'Sources that could back it' : wordingIsTheFix ? 'Other sources' : 'Better sources' }),
+      wordingIsTheFix ? el('p', { class: 'sug-note', text: 'Your source is on topic; the sentence says more than it does. Rewording usually fixes this. A search only helps if you want a source for the stronger claim.' }) : null,
       el('p', { class: 'sug-note' }, 'Searches Europe PMC for papers whose abstract backs this sentence. ',
         el('b', { text: 'For now this works for biomedical and life-science topics only' }), '; other fields are coming. Only these words are sent: ',
         el('span', { class: 'mono', text: kw.join(', ') || 'none' }), '.'),
@@ -1702,7 +1805,9 @@ if (typeof document !== 'undefined') {
         kids.push(el('p', {
           class: 'sug-empty', text: res.related.length
             ? 'No abstract backs the sentence as written. The closest papers are below: some may support a more careful version of it, and some may point the other way.'
-            : 'Nothing in Europe PMC backs this sentence. For now, better sources can only be found for biomedical and life-science topics, so a sentence from another field will usually come back empty here. Its citation was still checked above.',
+            : res.figure
+              ? `None of the papers found reports ${res.figure}. For a statistic, the right source is the study that produced the estimate, which is often the one you already cite.`
+              : 'Nothing in Europe PMC backs this sentence. For now, better sources can only be found for biomedical and life-science topics, so a sentence from another field will usually come back empty here. Its citation was still checked above.',
         }));
         if (res.related.length) kids.push(el('ol', { class: 'sug-list' }, res.related.map((x, k) => suggestItem(x, 'related', k))));
       }
@@ -1824,6 +1929,7 @@ if (typeof document !== 'undefined') {
     facts.append(el('li', {}, 'Source: ', word(a.verdict)));
     if (a.how) facts.append(el('li', { text: a.how }));
     for (const m of a.mismatches) facts.append(el('li', { class: 't-over', text: `${m.field}: cited ${m.cited}, record ${m.record}` }));
+    for (const m of a.minor || []) facts.append(el('li', { title: m.note, text: `${m.field}: cited ${m.cited}, record ${m.record} (minor)` }));
     if (b) facts.append(el('li', { text: b.depth === 'abstract' ? 'Compared with the abstract' : b.depth === 'title' ? 'No abstract; title only' : 'No evidence text' }));
     if (b && s.links.length > 1) facts.append(el('li', {}, 'Claim: ', word(b.verdict)));
     wrap.append(facts);
@@ -1832,6 +1938,11 @@ if (typeof document !== 'undefined') {
       wrap.append(el('ul', { class: 'why' }, el('li', { text: a.reason }),
         a.closest ? el('li', { text: `Closest record: “${a.closest.title}”${a.closest.doi ? ' (' + a.closest.doi + ')' : ''}. Check whether this is the intended paper.` }) : null));
       wrap.append(needsBox('A source that can be found. If it is a report or a book, link to it directly.'));
+      return wrap;
+    }
+    if (a.verdict === 'A5') {
+      wrap.append(el('ul', { class: 'why' }, el('li', { text: a.reason })));
+      wrap.append(needsBox('Check the report yourself, and give its link so readers can too.'));
       return wrap;
     }
     if (a.verdict === 'A4') {
@@ -1871,6 +1982,9 @@ if (typeof document !== 'undefined') {
     }
 
     const why = [...b.reasons, ...b.notes];
+    if (b.verdict === 'B2' && b.figuresFound && b.figuresFound.length) {
+      why.unshift(`The figure is right: ${b.figuresFound.map(n => figureIn(claimText, n)).join(', ')} is in the abstract. What overreaches is the wording around it.`);
+    }
     if (b.verdict === 'B1') why.unshift(`Abstract ${b.best.label} states the same finding, with no change in strength detected.`);
     const gap = gapFlag(s, s.shown);
     if (gap) why.push(`“${gap}” presents this as settled, which the evidence doesn’t support.`);
@@ -2149,5 +2263,5 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { rewriteClaim, fmtNum, reasoningFlags, splitSentences, findCitations, stripCitations, parseReferences, linkCitations, tokens, numbersIn, titleSim, cleanAbstract, judge, classifyUncited, fromCrossref, fromEPMC, checkSource, getEvidence, EXAMPLES, CONFIG };
+  module.exports = { strength, rewriteClaim, fmtNum, figureIn, looksGrey, reasoningFlags, splitSentences, findCitations, stripCitations, parseReferences, linkCitations, tokens, numbersIn, titleSim, cleanAbstract, judge, classifyUncited, fromCrossref, fromEPMC, checkSource, getEvidence, EXAMPLES, CONFIG };
 }
