@@ -66,6 +66,7 @@
     </tbody>
   </table>
   <p>Sentences that sound certain (“proves”, “clearly”, “well known”) but are not warranted get a second mark: <em>assertive, weakly supported</em>. That gap between how plausible a sentence sounds and how well it is supported is what the tool is built to measure.</p>
+  <p><b>A more careful wording.</b> When a shift is found, the evidence card offers a rewrite that undoes only that shift: <code>causes</code> becomes <code>is associated with</code>, <code>in patients</code> becomes the source’s <code>in vitro</code>, a dropped hedge comes back as <code>may</code>, <code>all low-income countries</code> becomes <code>the low-income countries studied</code>, and words like <code>clearly</code> are removed. Nothing else in the sentence is changed and nothing new is added. When no safe edit exists, no rewrite is offered. Read it before you use it.</p>
 
   <h2 class="sec-h">4. Reasoning to check</h2>
   <p>Separately from the sources, every sentence is read for six reasoning patterns. These are not verdicts. They are places to look again, each with a question to ask. They are found by word patterns, so the tool can miss them and can flag a sentence that is fine in context.</p>
@@ -95,6 +96,7 @@
     <li><b>Reference details</b> (title, authors, year, DOI) go to <code>api.crossref.org</code>, <code>www.ebi.ac.uk</code> (Europe PMC) and <code>api.openalex.org</code> (a DOI only).</li>
     <li><b>Better sources</b> is off until you press its button on one sentence. Then up to five key words from that sentence, shown on screen before you press, go to <code>www.ebi.ac.uk</code> (Europe PMC). Each paper it returns is checked with the same rules as a cited source, and only papers whose abstract backs the sentence are labelled as supporting it. For now it searches Europe PMC only, so it finds sources for biomedical and life-science topics; other fields are planned.</li>
     <li><b>Results</b> exist only on your screen and in files you download. There is no server, account or database.</li>
+    <li><b>Recent checks</b> (your last few texts and their counts) are saved in this browser’s local storage, so you can reopen them and see what changed when you re-check. They never leave the browser. <i>Clear</i> under the list deletes them.</li>
   </ul>
 </main>
 
