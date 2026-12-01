@@ -41,20 +41,16 @@
   <span><span class="w1">epistemic</span> <span class="w2">audit.</span></span>
 </h1>
 <p class="ea-tagline">Is this claim actually supported?</p>    <p class="lede">Paste a literature summary with its citations. For every cited sentence it checks two things: <b>does the source exist</b>, and <b>does it actually say that</b>. When it doesn’t, it can <b>find papers that do</b>. How each verdict is made is on the <a href="method.html">method page</a>.</p>
-    <ul class="key" aria-label="Colour key">
-      <li><span class="sw bg-ok"></span>warranted</li>
-      <li><span class="sw bg-part"></span>partly supported</li>
-      <li><span class="sw bg-over"></span>overclaimed or wrong details</li>
-      <li><span class="sw bg-bad"></span>contradicted or retracted</li>
-      <li><span class="sw bg-gray"></span>not found or can’t tell</li>
-      <li><span class="sw bg-need"></span>needs a source</li>
-      <li><span class="sw bg-reason"></span>reasoning to check</li>
-    </ul>
   </div>
 </header>
 
 <main>
-  <section class="wrap compose" aria-label="Input">
+  <section class="wrap compose" id="compose" aria-label="Input">
+    <div class="compose-bar" id="compose-bar" hidden>
+      <p class="bar-text" id="bar-text"></p>
+      <button type="button" class="bar-btn" id="edit-text" aria-expanded="false">Edit text</button>
+    </div>
+    <div class="compose-body" id="compose-body"><div class="compose-inner">
     <div class="compose-grid">
       <div class="field">
         <label for="text" class="field-label">Text to check</label>
@@ -76,22 +72,43 @@
       <button type="button" id="run" class="run">Run check</button>
     </div>
     <p id="input-error" class="input-error" role="alert" hidden></p>
-    <p class="privacy">Your text stays in this browser. Only reference details (title, authors, year, DOI) go to Crossref, Europe PMC and OpenAlex. If you ask for better sources for a sentence, the few key words shown next to that button go to Europe PMC too.</p>
+    <div class="history" id="history" hidden>
+      <div class="history-top"><p class="history-h">Recent checks</p><button type="button" class="link history-clear" id="history-clear">Clear</button></div>
+      <ol class="history-list" id="history-list"></ol>
+    </div>
+    <p class="privacy">Your text stays in this browser. Only reference details (title, authors, year, DOI) go to Crossref, Europe PMC and OpenAlex. If you ask for better sources for a sentence, the few key words shown next to that button go to Europe PMC too. Recent checks are saved in this browser only.</p>
+    </div></div>
   </section>
 
   <section id="report" class="report" aria-labelledby="report-h" hidden>
   <div class="wrap">
-    <h2 id="report-h" class="report-h">Checking…</h2>
+    <div class="report-top">
+      <h2 id="report-h" class="report-h">Checking…</h2>
+      <div class="report-actions">
+        <button type="button" class="bar-btn primary" id="recheck" hidden>Re-check</button>
+      </div>
+    </div>
     <p id="summary" class="summary"></p>
+    <p id="delta" class="delta" hidden></p>
     <p id="status" class="status" role="status"></p>
     <div id="progress" class="progress" aria-hidden="true"><span id="bar"></span></div>
+    <ul class="key report-key" id="report-key" aria-label="Colour key">
+      <li><span class="sw bg-ok"></span>warranted</li>
+      <li><span class="sw bg-part"></span>partly supported</li>
+      <li><span class="sw bg-over"></span>overclaimed or wrong details</li>
+      <li><span class="sw bg-bad"></span>contradicted or retracted</li>
+      <li><span class="sw bg-gray"></span>not found or can’t tell</li>
+      <li><span class="sw bg-need"></span>needs a source</li>
+      <li><span class="sw bg-reason"></span>reasoning to check</li>
+    </ul>
 
     <div id="manuscript" class="manuscript">
       <div id="doc" class="doc"></div>
       <ol id="notes" class="notes" aria-label="Verdicts"></ol>
     </div>
 
-    <div id="detail" class="detail" hidden tabindex="-1"></div>
+    <div id="detail" class="detail" hidden tabindex="-1" role="dialog" aria-label="Evidence"></div>
+    <div id="scrim" class="scrim" hidden></div>
 
     <h3 class="sub-h">References</h3>
     <ol id="reflist" class="reflist"></ol>
