@@ -85,4 +85,4 @@ To use Crossref's more reliable "polite pool", put a contact email in `CONFIG.co
 
 The code has no open-source license yet, so please ask before reusing it. The bundled fonts are under the SIL Open Font License (see `OFL.txt`).
 
-Built by Stephanie Kim
+Built by Stephanie K.
