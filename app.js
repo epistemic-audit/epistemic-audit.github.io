@@ -334,7 +334,7 @@ const LEX = {
   causal: /\b(caus(?:e|es|ed|ing)|lead(?:s)? to|led to|result(?:s|ed)? in|driv(?:e|es|en|ing|ers?)|drove|kill(?:s|ed|ing)?|prevent(?:s|ed|ing)?|cur(?:e|es|ed|ing)|eliminat(?:e|es|ed|ing)|trigger(?:s|ed)?|responsible for|due to|because of|attributable to|reduc(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|lower(?:s|ed)|rais(?:e|es|ed)|protect(?:s|ed)? against|improv(?:e|es|ed)|inhibit(?:s|ed)?|halv(?:e|es|ed)|doubl(?:e|es|ed))\b/i,
   assoc: /\b(associated(?: with)?|associations?|correlat(?:ed|ion|ions|es)(?: with)?|linked(?: to| with)?|links? between|relationship|related to|odds ratio|risk factor)\b/i,
   design: /\b(randomi[sz]ed|controlled trial|mendelian randomi[sz]ation|causal (?:effect|inference))\b/i,
-  hedge: /\b(may|might|suggest(?:s|ed|ing)?|possib(?:le|ly|ility)|potential(?:ly)?|appear(?:s|ed)? to|likely|preliminary|warrants? further(?: investigation| research| study)?|further (?:research|investigation|studies|study) (?:is|are) (?:needed|required|warranted)|hypothes[ie]s|tentative(?:ly)?)\b/i,
+  hedge: /\b(may|might|suggest(?:s|ed|ing)?|possib(?:le|ly|ility)|potential(?:ly)?|appear(?:s|ed)? to|(?<!(?:more|less|as|most|least) )likely|preliminary|warrants? further(?: investigation| research| study)?|further (?:research|investigation|studies|study) (?:is|are) (?:needed|required|warranted)|hypothes[ie]s|tentative(?:ly)?)\b/i,
   certain: /\b(prov(?:e|es|ed|en)|demonstrat(?:e|es|ed)|confirm(?:s|ed)?|establish(?:es|ed)|clearly|definitely|definitively|undeniabl[ey]|certainly|without (?:a )?doubt|well[- ]known|well[- ]established|it is known|conclusively|always|guarantee[sd]?)\b/i,
   model: /\b(in vitro|in silico|mice|mouse|murine|rats?|animal models?|zebrafish|organoids?|cell lines?|cell cultures?|vero(?:[- ][a-z0-9]+)? cells|primates?|porcine|bovine)\b/i,
   human: /\b(patients?|people|humans?|adults?|children|individuals|women|men|infants|participants|the public)\b/i,
@@ -507,7 +507,12 @@ function judge(claimRaw, ev) {
   }
 
   // Verdict
-  const srcNeg = LEX.neg.test(bestSingle.text);
+  // Negation is read where the claim's verb is: the sentence(s) that share its "reduced", "causes", "increased"…
+  const verb = [LEX.causal, LEX.up, LEX.down].map(re => matchText(re, claim)).filter(Boolean);
+  const verbTok = new Set(verb.flatMap(v => tokens(v)));
+  const windowIdx = best.i >= 0 ? Array.from({ length: best.j - best.i + 1 }, (_, k) => best.i + k) : [];
+  const verbSents = verbTok.size ? [...new Set([...windowIdx, bestSingle.i])].filter(i => i >= 0 && [...verbTok].some(t => sentTok[i].has(t))) : [];
+  const srcNeg = verbSents.length ? verbSents.some(i => LEX.neg.test(sents[i])) : LEX.neg.test(bestSingle.text);
   const absent = missingWords(claim, absTok);
   // Direction: a related sentence that moves the other way, and none that moves the same way.
   const related = singles.filter(x => x.score >= 0.25);
@@ -516,7 +521,7 @@ function judge(claimRaw, ev) {
   if (res.shifts.length && best.score >= 0.2) {
     res.verdict = 'B2';
     res.needs = [...new Set(res.shifts.map(s => SHIFT[s.type].needs))].join(' ');
-  } else if (bestSingle.score >= 0.45 && claimNeg !== srcNeg) {
+  } else if ((verbSents.length ? best.score : bestSingle.score) >= 0.35 && claimNeg !== srcNeg) {
     res.verdict = 'B4';
     res.reasons.push(claimNeg
       ? 'The claim is negative, but the closest sentence in the abstract is not.'
@@ -631,7 +636,25 @@ function fromCrossref(m) {
     years: [...new Set([m.issued, m['published-print'], m['published-online'], m.published].map(yearOf).filter(Boolean))],
     journal: (m['container-title'] && m['container-title'][0]) || '',
     retracted: (m['updated-by'] || []).some(u => /retract/i.test(u.type || '')) || /^\s*retracted\b/i.test(main),
+    // Some publishers deposit the abstract with Crossref (JATS markup). Any field, not only biomedicine.
+    abstract: cleanAbstract((m.abstract || '').replace(/<jats:title>[^<]*<\/jats:title>/gi, ' ')),
   };
+}
+
+/** OpenAlex stores abstracts as word → positions; put the words back in order. */
+function fromInverted(inv) {
+  if (!inv) return '';
+  const words = [];
+  for (const [w, ps] of Object.entries(inv)) for (const p of ps) words[p] = w;
+  return words.filter(Boolean).join(' ');
+}
+
+/** One work by DOI from OpenAlex (all fields). A single-work lookup needs no API key. */
+async function openAlexAbstract(doi) {
+  const u = new URL('https://api.openalex.org/works/doi:' + doi);
+  u.searchParams.set('select', 'doi,title,abstract_inverted_index,type');
+  const j = await getJSON(u.toString(), 15000, 2);
+  return j ? cleanAbstract(fromInverted(j.abstract_inverted_index)) : '';
 }
 
 function fromEPMC(r) {
@@ -716,21 +739,38 @@ async function checkSource(ref) {
   return { verdict, how, rec, closest, mismatches, reason: '' };
 }
 
+/**
+ * The abstract to judge against, from the first place that has one:
+ * Europe PMC (biomedicine and life sciences), then the abstract the publisher gave Crossref,
+ * then OpenAlex (every field). A source that can't be reached is skipped, not fatal.
+ */
 async function getEvidence(rec) {
-  if (rec.via === 'Europe PMC') return rec;
-  let items = [];
+  if (rec.via === 'Europe PMC' && rec.abstract) return rec;
+  let items = [], epmcErr = null;
+  try {
+    if (rec.doi) {
+      const j = await getJSON(epmcUrl(`DOI:"${rec.doi}"`));
+      items = (j && j.resultList && j.resultList.result) || [];
+    }
+    if (!items.length && rec.mainTitle && wordCount(rec.mainTitle) >= 3) {
+      const j = await getJSON(epmcUrl(`TITLE:"${rec.mainTitle.replace(/["()]/g, ' ')}"`));
+      items = ((j && j.resultList && j.resultList.result) || []).filter(r => titleSim(r.title, rec.mainTitle) >= 0.8);
+    }
+  } catch (e) { epmcErr = e; }
+  if (items.length) {
+    const e = fromEPMC(items[0]);
+    if (e.retracted) rec.retracted = true;
+    if (e.abstract) return e;
+  }
+  if (rec.abstract && wordCount(rec.abstract) >= 20) return { title: rec.title, abstract: rec.abstract, pubTypes: [], via: 'Crossref' };
   if (rec.doi) {
-    const j = await getJSON(epmcUrl(`DOI:"${rec.doi}"`));
-    items = (j && j.resultList && j.resultList.result) || [];
+    try {
+      const a = await openAlexAbstract(rec.doi);
+      if (a && wordCount(a) >= 20) return { title: rec.title, abstract: a, pubTypes: [], via: 'OpenAlex' };
+    } catch (e) { if (epmcErr) throw epmcErr; }
   }
-  if (!items.length && rec.mainTitle && wordCount(rec.mainTitle) >= 3) {
-    const j = await getJSON(epmcUrl(`TITLE:"${rec.mainTitle.replace(/["()]/g, ' ')}"`));
-    items = ((j && j.resultList && j.resultList.result) || []).filter(r => titleSim(r.title, rec.mainTitle) >= 0.8);
-  }
-  if (!items.length) return { title: rec.title, abstract: '', pubTypes: [] };
-  const e = fromEPMC(items[0]);
-  if (e.retracted) rec.retracted = true;
-  return e;
+  if (epmcErr) throw epmcErr; // nothing found and the main source was down: say so, don't call it abstract-less
+  return { title: rec.title, abstract: '', pubTypes: [] };
 }
 
 /* =====================================================================
@@ -1360,7 +1400,8 @@ if (typeof document !== 'undefined') {
     const out = el('div', { class: 'sug-out', 'aria-live': 'polite' });
     wrap.append(
       el('p', { class: 'needs-h', text: v === 'C1' ? 'Sources that could back it' : 'Better sources' }),
-      el('p', { class: 'sug-note' }, 'Searches Europe PMC for papers whose abstract backs this sentence. Only these words are sent: ',
+      el('p', { class: 'sug-note' }, 'Searches Europe PMC for papers whose abstract backs this sentence. ',
+        el('b', { text: 'For now this works for biomedical and life-science topics only' }), '; other fields are coming. Only these words are sent: ',
         el('span', { class: 'mono', text: kw.join(', ') || 'none' }), '.'),
       btn, out);
     if (kw.length < 2) {
@@ -1379,7 +1420,7 @@ if (typeof document !== 'undefined') {
         kids.push(el('p', {
           class: 'sug-empty', text: res.related.length
             ? 'No abstract backs the sentence as written. The closest papers are below: some may support a more careful version of it, and some may point the other way.'
-            : 'Nothing in Europe PMC backs this sentence. It may need narrower wording, or a source outside the biomedical literature.',
+            : 'Nothing in Europe PMC backs this sentence. For now, better sources can only be found for biomedical and life-science topics, so a sentence from another field will usually come back empty here. Its citation was still checked above.',
         }));
         if (res.related.length) kids.push(el('ol', { class: 'sug-list' }, res.related.map((x, k) => suggestItem(x, 'related', k))));
       }
@@ -1512,7 +1553,7 @@ if (typeof document !== 'undefined') {
     const srcCues = b.shifts.filter(x => b.best && x.sourceSentence === b.best.text).map(x => x.sourceCue);
     const srcPane = b.best && b.best.text
       ? pane('What the source says', el('p', { class: 'pane-text' }, marked(b.best.text, srcCues, 'cue-src')),
-          `Abstract, ${b.best.label} of ${b.best.total}, quoted word for word`)
+          `Abstract (via ${b.via || 'Europe PMC'}), ${b.best.label} of ${b.best.total}, quoted word for word`)
       : pane('What the source says', el('p', { class: 'pane-text pane-empty', text: b.depth === 'title' ? 'No abstract available.' : 'Nothing to compare.' }));
     wrap.append(el('div', { class: 'compare' },
       pane('The claim', el('p', { class: 'pane-text' }, marked(claimText, claimCues, 'cue-claim'))),
@@ -1602,7 +1643,7 @@ if (typeof document !== 'undefined') {
           const ev = await getEvidence(a.rec);
           if (a.rec.retracted) a.verdict = 'A4';
           const judgements = new Map();
-          for (const s of claimsFor(r)) judgements.set(s, judge(s.text, ev));
+          for (const s of claimsFor(r)) { const jd = judge(s.text, ev); jd.via = ev.via || 'Europe PMC'; judgements.set(s, jd); }
           r.state = { a, ev, judgements };
         } else {
           r.state = { a, judgements: new Map() };
