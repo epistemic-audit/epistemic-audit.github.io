@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.crossref.org https://www.ebi.ac.uk https://*.goatcounter.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.crossref.org https://www.ebi.ac.uk https://api.openalex.org https://*.goatcounter.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Epistemic Audit: AI citation checker for literature reviews</title>
 <meta name="description" content="Free citation checker for AI-written and human literature reviews. For every cited sentence it checks whether the source exists, whether it was retracted, and whether it actually supports the claim, flagging overclaims such as correlation stated as causation.">
@@ -76,7 +76,7 @@
       <button type="button" id="run" class="run">Run check</button>
     </div>
     <p id="input-error" class="input-error" role="alert" hidden></p>
-    <p class="privacy">Your text stays in this browser. Only reference details (title, authors, year, DOI) go to Crossref and Europe PMC. If you ask for better sources for a sentence, the few key words shown next to that button go to Europe PMC too.</p>
+    <p class="privacy">Your text stays in this browser. Only reference details (title, authors, year, DOI) go to Crossref, Europe PMC and OpenAlex. If you ask for better sources for a sentence, the few key words shown next to that button go to Europe PMC too.</p>
   </section>
 
   <section id="report" class="report" aria-labelledby="report-h" hidden>
