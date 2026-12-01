@@ -224,3 +224,23 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
   .compose-body, .detail.sheet { transition: none; }
   .detail.sheet.open { animation: none; }
 }
+
+/* sentences that weren't checked, said quietly so the counts add up */
+.sum-rest { color: var(--ink-3); font-size: 14px; }
+
+/* ---------- only content can be selected: the interface itself (logo, labels, buttons, hints) can't,
+   so dragging or Ctrl+A highlights what you might copy, not the chrome around it */
+.masthead, .field, .field-label, .counter, .try, .actions, .privacy, .input-error, .compose-bar, .history-top, .history-meta,
+.report-top, .report-actions, .delta, .status, .progress, .report-key, .note-head, .note-n, .ref-n, .ref-v,
+.detail-top, .facts, .pane-label, .pane-foot, .needs-h, .sug-note, .sug-v, .sug-foot, .rw-actions, .sheet-grip,
+.export, .foot, .wait-tip, .sug-wait, .sug-loading, .shift-head, .cue-arrow,
+button, .link, .run, .bar-btn, .sug-btn, textarea::placeholder {
+  -webkit-user-select: none; user-select: none;
+}
+/* the text you type, and every result you might quote, stays selectable */
+textarea, .doc, .note-why, .pane-text, .rw-text, .ref-raw, .ref-note, .sug-q, .src-title, .src-line, .why, .history-text {
+  -webkit-user-select: text; user-select: text;
+}
+/* an empty box has nothing to select */
+textarea:placeholder-shown { -webkit-user-select: none; user-select: none; }
+textarea:placeholder-shown::selection, textarea::placeholder::selection { background: transparent; }
