@@ -122,3 +122,105 @@ a:hover { text-decoration-color: var(--hl); text-decoration-thickness: 2px; }
 .flag-ask::before { content: "Ask: "; color: var(--ink-3); font-weight: 500; }
 mark.cue-flag { box-shadow: inset 0 0 0 1.5px var(--ink-3); border-radius: 3px; padding: 0 2px; }
 .sug-wait { margin: 10px 0 0 60px; min-height: 1.4em; font-size: 13px; color: var(--ink-3); }
+
+/* =====================================================================
+ * v0.2: the logo, the input that folds away, re-checks, careful wording,
+ * recent checks, and the evidence sheet on narrow screens.
+ * ===================================================================== */
+
+/* The logo is a mark, not text to copy: selecting it would stack a second highlight on "audit." */
+.ea-wordmark { -webkit-user-select: none; user-select: none; }
+
+/* ---------- input folds to one line once a check runs */
+.compose:has(.compose-body.collapsed) { padding-top: 16px; padding-bottom: 16px; }
+.compose-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.45s var(--ease), opacity 0.3s var(--ease); }
+.compose-inner { min-height: 0; overflow: hidden; padding: 4px; margin: -4px; }
+.compose-body.collapsed { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
+.compose-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; animation: appear 0.3s var(--ease); }
+.compose-bar[hidden] { display: none; }
+.bar-text { margin: 0; font-size: 14px; color: var(--ink-2); min-width: 0; }
+.bar-text b { color: var(--ink); font-weight: 600; }
+.bar-btn {
+  flex: none; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); border-radius: 8px;
+  padding: 7px 13px; font: 600 13.5px/1 var(--body); cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.12s var(--ease);
+}
+.bar-btn:hover { border-color: var(--ink-3); background: var(--wash); }
+.bar-btn:active { transform: scale(0.97); }
+.bar-btn.primary { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.bar-btn.primary:hover { background: #000; }
+.bar-btn.nudge { animation: nudge 0.9s var(--ease); }
+@keyframes nudge { 0% { box-shadow: 0 0 0 0 var(--hl); } 40% { box-shadow: 0 0 0 5px var(--hl-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.bar-btn[hidden] { display: none; }
+
+/* ---------- report header: title on the left, actions on the right */
+.report-top { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.report-top .report-h { margin: 0; }
+.report-actions { display: flex; gap: 8px; }
+
+/* ---------- since the last check */
+.delta { margin: 6px 0 4px; font-size: 14.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.delta.fresh { animation: rise 0.4s var(--ease); }
+.delta-h { display: inline-block; margin-right: 10px; padding: 1px 7px; border-radius: 4px; background: var(--hl-faint); color: var(--ink); font: 600 12px/1.6 var(--body); }
+.delta-n s { color: var(--ink-3); }
+.delta-n b { color: var(--ink); font-weight: 700; }
+.delta b.t-ok { font-weight: 600; }
+
+/* the colour key sits with the results it explains */
+.report-key { margin: 0 0 26px; font-size: 12.5px; gap: 4px 16px; }
+.report-key .sw { width: 10px; height: 10px; }
+
+/* ---------- notes: what changed */
+.note-was { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ink-3); }
+.note-was s { text-decoration-thickness: 1px; }
+.note-was.fixed { color: var(--ok); font-weight: 600; }
+.note-was.fixed s { font-weight: 400; color: var(--ink-3); }
+.note-edited { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ink-2); }
+.s.v.edited { color: var(--ink-3); transition: color 0.3s; }
+
+/* ---------- a more careful wording */
+.rw-text { margin: 4px 0 12px; padding: 12px 14px; background: var(--wash); border: 1px solid var(--rule); border-radius: 10px; font-size: 15px; line-height: 1.65; }
+.rw-text del { color: var(--ink-3); text-decoration-thickness: 1px; }
+.rw-text del + ins { margin-left: 4px; }
+.rw-text ins { text-decoration: none; background: var(--hl-soft); border-radius: 3px; padding: 0 2px; }
+.detail.open .rw-text ins { animation: wash-in 0.6s var(--ease) both; animation-delay: 0.4s; }
+.rw-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.rw-msg { font-size: 13px; color: var(--ink-2); }
+.rw-msg:not(:empty) { animation: appear 0.3s var(--ease); }
+.rw-use:disabled { opacity: 1; border-color: var(--rule); color: var(--ok); background: var(--paper); cursor: default; }
+
+/* ---------- recent checks */
+.history { margin-top: 26px; }
+.history-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
+.history-h { margin: 0; font: 600 13px/1.3 var(--display); color: var(--ink-2); }
+.history-clear { font-size: 12.5px; color: var(--ink-3); }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-item {
+  display: grid; gap: 1px; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--rule); background: none;
+  padding: 9px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; cursor: pointer; color: var(--ink);
+  transition: background-color 0.15s;
+}
+.history-list li:first-child .history-item { border-top-color: transparent; }
+.history-item:hover { background: var(--wash); }
+.history-text { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-meta { font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+/* ---------- narrow screens: the evidence card is a sheet over the text */
+.scrim { position: fixed; inset: 0; z-index: 55; background: rgba(20, 20, 20, 0.28); opacity: 0; transition: opacity 0.25s var(--ease); }
+.scrim.on { opacity: 1; }
+.scrim[hidden] { display: none; }
+html.sheet-open, html.sheet-open body { overflow: hidden; }
+.detail.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; margin: 0;
+  max-height: 86vh; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 16px 16px 0 0; border-bottom: 0; background: var(--paper);
+  padding-top: 10px; box-shadow: inset 0 3px 0 var(--hl);
+  transition: transform 0.28s var(--ease);
+}
+.detail.sheet.open { animation: sheet-up 0.34s var(--ease) backwards; }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+.sheet-grip { width: 38px; height: 4px; border-radius: 2px; background: var(--rule); margin: 0 auto 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .compose-body, .detail.sheet { transition: none; }
+  .detail.sheet.open { animation: none; }
+}
