@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://epistemic-audit.com/sitemap.xml
+Sitemap: https://epistemic-audit.github.io/sitemap.xml
