@@ -1580,7 +1580,8 @@ if (typeof document !== 'undefined') {
     const sug = suggestBlock(s, v);
     if (sug) kids.push(sug);
     const sheet = sheetMode();
-    if (sheet) kids.unshift(el('div', { class: 'sheet-grip', 'aria-hidden': 'true' }));
+    const grip = sheet ? el('div', { class: 'sheet-grip', role: 'button', tabindex: '0', 'aria-label': 'Close the evidence (or drag down)', title: 'Drag down to close' }, el('span')) : null;
+    if (grip) { kids.unshift(grip); bindGrip(grip, box); }
     box.replaceChildren(...kids);
     // choreography: each block rises in turn
     let i = 0;
@@ -1600,6 +1601,34 @@ if (typeof document !== 'undefined') {
     } else {
       box.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
     }
+  }
+  /** The handle on top of the sheet: press it and it darkens; pull it down far enough, or flick it, and the sheet closes. */
+  function bindGrip(grip, box) {
+    let y0 = null, t0 = 0, dy = 0;
+    const end = () => {
+      if (y0 === null) return;
+      grip.classList.remove('held');
+      box.style.transition = '';
+      const fast = dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.6;
+      y0 = null;
+      if (dy > 90 || fast) closeDetail(); else box.style.transform = '';
+    };
+    grip.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      e.preventDefault();
+      y0 = e.clientY; t0 = Date.now(); dy = 0;
+      grip.classList.add('held');
+      box.style.transition = 'none';
+      try { grip.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety */ }
+    });
+    grip.addEventListener('pointermove', e => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.clientY - y0);
+      box.style.transform = `translateY(${dy}px)`;
+    });
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+    grip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeDetail(); } });
   }
   /** Phones and the narrow extension panel: the evidence opens as a sheet over the text, so the sentence stays in view. */
   const sheetMode = () => !matchMedia('(min-width: 981px)').matches;
@@ -2209,7 +2238,7 @@ if (typeof document !== 'undefined') {
     const box = $('detail');
     let y0 = null, dy = 0;
     box.addEventListener('touchstart', e => {
-      if (!box.classList.contains('sheet') || box.scrollTop > 0) { y0 = null; return; }
+      if (!box.classList.contains('sheet') || box.scrollTop > 0 || e.target.closest('.sheet-grip')) { y0 = null; return; }
       y0 = e.touches[0].clientY; dy = 0; box.style.transition = 'none';
     }, { passive: true });
     box.addEventListener('touchmove', e => {
