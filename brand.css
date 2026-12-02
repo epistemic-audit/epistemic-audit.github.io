@@ -253,3 +253,6 @@ textarea, .doc, .note-why, .pane-text, .rw-text, .ref-raw, .ref-note, .sug-q, .s
 /* an empty box has nothing to select */
 textarea:placeholder-shown { -webkit-user-select: none; user-select: none; }
 textarea:placeholder-shown::selection, textarea::placeholder::selection { background: transparent; }
+
+/* the underline under "method page" runs through the g instead of breaking around it */
+.lede a { text-decoration-skip-ink: none; }
