@@ -35,13 +35,13 @@ The overclaims it currently detects:
 | Hedge removed | *warrants further investigation* → *cures* |
 | Effect inflated | *modest* → *dramatically* |
 
-The [method page](https://epistemic-audit.com/method.html) has the full definitions.
+The [method page](https://epistemic-audit.github.io/method.html) has the full definitions.
 
 ## Privacy
 
-There is no server, account or database. The text you paste stays in your browser and is never sent anywhere. The only outgoing requests are reference details (title, authors, year, DOI) sent to `api.crossref.org` and `www.ebi.ac.uk`. You can confirm this in your browser's developer tools under the Network tab.
+There is no server, account or database. The text you paste stays in your browser and is never sent anywhere. The only outgoing requests are reference details (title, authors, year, DOI) sent to `api.crossref.org` and `www.ebi.ac.uk` (Europe PMC), and a DOI only to `api.openalex.org`. Visit counts go to GoatCounter (no cookies, never anything you type). You can confirm this in your browser's developer tools under the Network tab.
 
-The page sets a strict Content Security Policy: scripts load only from this site, and network requests are allowed only to those two hosts.
+The page sets a strict Content Security Policy: scripts load only from this site, and network requests are allowed only to those hosts.
 
 ## Limitations
 
@@ -73,7 +73,7 @@ To use Crossref's more reliable "polite pool", put a contact email in `CONFIG.co
 | `method.html` | How verdicts are made |
 | `app.js` | Citation parsing, source lookup and the wording rules (`LEX` and `judge()`) |
 | `style.css` | Styles |
-| `*.woff2`, `fonts/OFL.txt` | Outfit, Inter, JetBrains Mono and Manrope, bundled so the page makes no font requests |
+| `*.woff2`, `OFL.txt` | Outfit, Inter, JetBrains Mono and Manrope, bundled so the page makes no font requests |
 ## Next steps
 
 - Measure accuracy against a hand-labelled set of claim–citation pairs and publish the data.
@@ -82,6 +82,6 @@ To use Crossref's more reliable "polite pool", put a contact email in `CONFIG.co
 
 ## License
 
-The code has no open-source license yet, so please ask before reusing it. The bundled fonts are under the SIL Open Font License (see `fonts/OFL.txt`).
+The code has no open-source license yet, so please ask before reusing it. The bundled fonts are under the SIL Open Font License (see `OFL.txt`).
 
 Built by Stephanie K.
