@@ -1782,13 +1782,13 @@ if (typeof document !== 'undefined') {
     const wordingIsTheFix = v === 'B2' && (s.links || []).some(l => { const j = judgementOf(s, l); return j && j.verdict === 'B2'; });
     const btn = el('button', { type: 'button', class: 'sug-btn', text: wordingIsTheFix ? 'Search anyway' : 'Find better sources' });
     const out = el('div', { class: 'sug-out', 'aria-live': 'polite' });
-    wrap.append(
+    wrap.append(...[
       el('p', { class: 'needs-h', text: v === 'C1' ? 'Sources that could back it' : wordingIsTheFix ? 'Other sources' : 'Better sources' }),
       wordingIsTheFix ? el('p', { class: 'sug-note', text: 'Your source is on topic; the sentence says more than it does. Rewording usually fixes this. A search only helps if you want a source for the stronger claim.' }) : null,
       el('p', { class: 'sug-note' }, 'Searches Europe PMC for papers whose abstract backs this sentence. ',
         el('b', { text: 'For now this works for biomedical and life-science topics only' }), '; other fields are coming. Only these words are sent: ',
         el('span', { class: 'mono', text: kw.join(', ') || 'none' }), '.'),
-      btn, out);
+      btn, out].filter(Boolean));
     if (kw.length < 2) {
       btn.disabled = true;
       out.append(el('p', { class: 'sug-empty', text: 'This sentence has too few specific words to search on.' }));
